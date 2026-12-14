@@ -1,0 +1,45 @@
+{
+  "name": "luckylillia-plugin-remote-deploy",
+  "version": "0.1.0",
+  "private": true,
+  "description": "通过 SSH 部署并管理 Linux 服务器上的 LuckyLillia CLI",
+  "type": "module",
+  "main": "lib/index.js",
+  "files": ["lib"],
+  "keywords": ["luckylillia-plugin"],
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "dev": "tsc -p . --watch",
+    "build": "tsc -p .",
+    "typecheck": "tsc -p tsconfig.check.json",
+    "test": "vitest run",
+    "check": "npm run typecheck && npm test && npm run build",
+    "prepack": "npm run build"
+  },
+  "peerDependencies": {
+    "@luckylillia-dev/plugin-sdk": "^1.2.0"
+  },
+  "devDependencies": {
+    "@cordisjs/plugin-timer": "^1.1.4",
+    "@luckylillia-dev/plugin-sdk": "^1.2.0",
+    "@satorijs/element": "^3.2.0",
+    "@satorijs/protocol": "^1.7.0",
+    "@types/node": "^24.12.4",
+    "@types/react": "^19.0.0",
+    "cordis": "4.0.0-rc.11",
+    "schemastery": "^3.18.0",
+    "typescript": "^7.0.2",
+    "vitest": "^4.1.11"
+  },
+  "llbot": {
+    "title": "远程部署",
+    "description": "通过 SSH 部署并管理 Linux 服务器上的 LuckyLillia CLI",
+    "category": "tool",
+    "icon": "server",
+    "preview": true,
+    "service": { "required": ["webuiServer"] },
+    "webui": "lib/webui/index.js"
+  }
+}
