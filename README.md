@@ -11,6 +11,15 @@ LuckyLilliaBot 远程部署插件。计划在本地 WebUI 中通过 SSH 管理 L
 3. 仪表盘每 10 秒通过同一 SSH 会话读取 Linux 系统、平均负载、内存和根分区数据。需要账号允许执行只读命令并可访问 /proc。平均负载与 CPU 百分比含义不同。
 4. 点击「断开连接」或离开插件页面时释放会话。窗口异常关闭时，后端在两分钟无请求后释放会话。插件停用时关闭全部会话。
 
+## 检测 LLBot CLI
+
+连接后，仪表盘中的「LLBot 服务」自动检测 Linux 上的 CLI。检测依赖远端 Python 3.7+，脚本通过 SSH 执行，不在服务器上安装文件。未安装 Python 时仍可查看基础资源指标。
+
+- 默认检查可见的 Node 进程、名称包含 llbot 或 LuckyLillia 的常见 systemd 服务、/opt/llbot、/opt/LuckyLillia、/usr/local/llbot 及当前用户主目录下的常用路径。未运行且使用自定义目录的安装可手动填写路径。清空后点击「重新检测」恢复自动发现。
+- 根据启动脚本、核心文件、包名和版本判断安装完整性，另行读取可选的 .remote-deploy.json 部署记录。展示的是磁盘版本。未发现安装并不能排除其他用户、容器或不可访问的目录中还有 LLBot。
+- 约每 10 秒更新检测结果，约每 30 秒对运行中的安装检查本机回环地址上的面板。端口优先使用进程 --webui-port，其次是 manager.json，最后使用 3080。仅通过环境变量改端口、只绑定其他地址等情况可能导致探测失败。探测不使用面板密码。
+- 修改后端或 scripts/inspect.py 后需在 LLBot 中重载插件。运行 `python3 -B test/test_inspect.py` 可在 Linux 上验证检测脚本。
+
 地址、端口和用户名自动保存在当前 WebUI 的 IndexedDB 中，按实例区分。密码默认只保留在当前页面，勾选后使用 AES-GCM 加密保存。密钥也存放在同一浏览器环境，可信度取决于设备和同源插件。仅在可信设备上使用。取消勾选或更改连接目标后会清除已保存的密码。
 
 ## 本地开发
@@ -41,6 +50,8 @@ npm run dev
 | `src/index.ts` | 注册受 WebUI 登录保护的 `GET /api/remote-deploy/status` |
 | `src/ssh.ts` | SSH 主机校验、密码认证和会话管理 |
 | `src/metrics.ts` | 固定只读命令与资源数据解析 |
+| `src/inspect.ts`、`scripts/inspect.py` | 通过 SSH 检测 CLI、服务和本机面板 |
+| `src/webui/llbot.tsx` | 展示检测结果和手动选择目录 |
 | `src/webui/dashboard.tsx` | 仪表盘和定时刷新 |
 | `src/webui/index.tsx` | 注册侧栏页面，使用宿主的 React 和 WebUI SDK |
 | `src/webui/profile.ts` | 浏览器本地存储与 SSH 命令生成 |

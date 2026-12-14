@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto'
 import ssh2, { type Client } from 'ssh2'
 import { collect, type Metrics } from './metrics.js'
+import { detect, type Detection } from './inspect.js'
 
 interface Login {
   host: string
@@ -33,9 +34,10 @@ interface Session {
   client: Client
   expiry?: NodeJS.Timeout
   reading?: Promise<Metrics>
+  inspection?: Promise<Detection>
 }
 
-function failure(message: string): Connection {
+function failure(message: string): { state: 'error', message: string } {
   return { state: 'error', message }
 }
 
@@ -106,6 +108,15 @@ export class Sessions {
         })
       } catch { fail(failure('SSH 客户端启动失败。')) }
     })
+  }
+
+  async inspect(id: string, path: string, web: boolean): Promise<Detection> {
+    const session = this.sessions.get(id)
+    if (!session) return failure('SSH 会话已断开，请重新连接。')
+    if (session.inspection) return failure('正在检测，请稍后重试。')
+    this.renew(id, session)
+    session.inspection = detect(session.client, path, web).finally(() => { session.inspection = undefined })
+    return session.inspection
   }
 
   async snapshot(id: string): Promise<Snapshot> {

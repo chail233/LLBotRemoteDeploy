@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import type { WebUIContext } from '@luckylillia-dev/plugin-sdk/webui'
 import type { Snapshot } from '../ssh.js'
 import type { Metrics } from '../metrics.js'
+import { LLBotPanel } from './llbot.js'
 
 function Usage({ label, value }: { label: string, value: Metrics['disk'] }) {
   const percent = Math.round(value.used / value.total * 100)
@@ -82,5 +83,6 @@ export function Dashboard({ id, target, ctx, onExit }: Props) {
       <span className="text-theme-secondary">{stamp ? '上次更新 ' + stamp : '等待首次采集'} · 每 10 秒刷新</span>
       <button className="btn-glass" disabled={busy} onClick={() => setRefresh(refresh + 1)}>{busy ? '读取中…' : '立即刷新'}</button>
     </footer>
+    <LLBotPanel ctx={ctx} id={id} />
   </section>
 }

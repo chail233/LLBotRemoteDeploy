@@ -241,6 +241,13 @@ export default function apply(ctx: WebUIContext) {
     .rd-dashboard article strong { display:block; font-size:32px; font-variant-numeric:tabular-nums; margin:10px 0 }
     .rd-dashboard progress { display:block; height:7px; width:100%; accent-color:var(--accent) }
     .rd-dashboard p { opacity:.75 }
+    .rd-llbot { border-top:1px solid color-mix(in srgb,currentColor 12%,transparent); padding-top:20px; display:grid; gap:14px; min-width:0 }
+    .rd-llbot .rd-install { padding:16px; border-radius:12px; background:color-mix(in srgb,currentColor 5%,transparent) }
+    .rd-llbot dl { display:grid; grid-template-columns:80px minmax(0,1fr); gap:8px; margin:14px 0 0 }
+    .rd-llbot dd { margin:0 }
+    .rd-llbot dt { opacity:.7 }
+    .rd-llbot form { display:flex; align-items:end; flex-wrap:wrap; gap:12px }
+    .rd-llbot form label { flex:1 1 240px }
     .rd-server code { display:block; margin-top:12px; padding:12px; border-radius:8px; background:color-mix(in srgb,currentColor 6%,transparent); overflow-wrap:anywhere; user-select:all }
   `)
   ctx.page({ id: 'deploy', title: '远程部署', icon: 'server', component: RemoteDeployPage })

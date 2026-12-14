@@ -6,6 +6,14 @@ import type { WebUIServer } from '@luckylillia-dev/plugin-sdk'
 import { createTestApp } from '@luckylillia-dev/plugin-sdk/testing'
 import * as plugin from '../src/index.js'
 import { parseMetrics, probe } from '../src/metrics.js'
+import { inspectCommand, validPath } from '../src/inspect.js'
+
+it('只接受 Linux 绝对路径或当前用户主目录路径', () => {
+  expect(validPath('/opt/My Bot')).toBe(true)
+  expect(validPath('~/llbot')).toBe(true)
+  expect(validPath('llbot')).toBe(false)
+  expect(validPath('/opt/llbot\nother')).toBe(false)
+})
 
 const sample = 'edge-1\nx86_64\nDebian 12\n4\n0.42\n7200\n8192 2048\n10000 4000\n'
 
@@ -19,6 +27,7 @@ it('在本机 SSH 服务器核对指纹后登录、采集指标并断开', async
     .export({ format: 'pem', type: 'pkcs1' })
   let logins = 0
   const commands: string[] = []
+  const requests: string[] = []
   const server = new ssh2.Server({ hostKeys: [privateKey] }, client => {
     client.on('error', () => {})
     client.on('authentication', auth => {
@@ -31,6 +40,17 @@ it('在本机 SSH 服务器核对指纹后登录、采集指标并断开', async
       accept().on('exec', (open, _deny, info) => {
         commands.push(info.command)
         const channel = open()
+        if (info.command === inspectCommand) {
+          let body = ''
+          channel.on('data', (buf: Buffer) => { body += buf.toString() })
+          channel.on('end', () => {
+            requests.push(body)
+            channel.write(JSON.stringify({ items: [], warnings: [] }))
+            channel.exit(0)
+            channel.end()
+          })
+          return
+        }
         channel.write(sample)
         channel.exit(0)
         channel.end()
@@ -62,7 +82,13 @@ it('在本机 SSH 服务器核对指纹后登录、采集指标并断开', async
     expect(result.state).toBe('connected')
     const session = { id: result.id }
     expect(await post('dashboard', session)).toEqual({ state: 'ok', metrics: parseMetrics(sample) })
-    expect(commands).toEqual([probe])
+    const path = "/home/user/Lucky Lillia's CLI"
+    expect(await post('detect', { ...session, path })).toEqual({
+      state: 'ok', inventory: { items: [], warnings: [] },
+    })
+    expect(requests.map(value => JSON.parse(value))).toEqual([{ path, web: true }])
+    expect(commands).toEqual([probe, inspectCommand])
+    expect(inspectCommand).not.toContain(path)
     await post('disconnect', session)
     expect(await post('dashboard', session)).toEqual({ state: 'closed' })
   } finally {
