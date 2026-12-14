@@ -1,0 +1,122 @@
+import { createHash, randomUUID } from 'node:crypto'
+import ssh2, { type Client } from 'ssh2'
+import { collect, type Metrics } from './metrics.js'
+
+interface Login {
+  host: string
+  port: string
+  user: string
+  password: string
+  fingerprint?: string
+}
+
+export type Connection =
+  | { state: 'verify', fingerprint: string }
+  | { state: 'connected', id: string }
+  | { state: 'error', message: string }
+
+export type Snapshot =
+  | { state: 'ok', metrics: Metrics }
+  | { state: 'closed' | 'unavailable' }
+
+export function validLogin(value: unknown): value is Login {
+  if (!value || typeof value !== 'object') return false
+  const { host, port, user, password, fingerprint } = value as Login
+  return typeof host === 'string' && /^[a-z0-9:.\-]{1,253}$/i.test(host)
+    && typeof port === 'string' && /^\d{1,5}$/.test(port) && +port > 0 && +port <= 65535
+    && typeof user === 'string' && /^[a-z0-9_][a-z0-9_.-]{0,63}$/i.test(user)
+    && typeof password === 'string' && password.length > 0 && password.length <= 4096
+    && (fingerprint === undefined || typeof fingerprint === 'string' && /^SHA256:[a-zA-Z0-9+/]{43}$/.test(fingerprint))
+}
+
+interface Session {
+  client: Client
+  expiry?: NodeJS.Timeout
+  reading?: Promise<Metrics>
+}
+
+function failure(message: string): Connection {
+  return { state: 'error', message }
+}
+
+export class Sessions {
+  private sessions = new Map<string, Session>()
+
+  private renew(id: string, session: Session) {
+    clearTimeout(session.expiry)
+    session.expiry = setTimeout(() => this.close(id), 120_000)
+    session.expiry.unref()
+  }
+
+  close(id: string) {
+    const session = this.sessions.get(id)
+    if (!session) return
+    this.sessions.delete(id)
+    clearTimeout(session.expiry)
+    session.client.destroy()
+  }
+
+  dispose() {
+    for (const id of this.sessions.keys()) this.close(id)
+  }
+
+  async connect(login: Login): Promise<Connection> {
+    if (this.sessions.size >= 8) return failure('连接数量已达上限，请先断开闲置连接。')
+    const id = randomUUID()
+    const client = new ssh2.Client()
+    const session = { client }
+    this.sessions.set(id, session)
+    return new Promise(resolve => {
+      let denied: Connection | undefined
+      let ready = false
+      const fail = (result: Connection) => {
+        clearTimeout(timer)
+        this.close(id)
+        resolve(denied ?? result)
+      }
+      const timer = setTimeout(() => fail(failure('连接超时，请检查地址和端口。')), 16000)
+      client.on('error', (err: Error & { level?: string }) => {
+        fail(failure(err.level === 'client-authentication'
+          ? '认证失败，请检查用户名、密码和服务器的密码登录设置。'
+          : '无法建立 SSH 连接，请检查地址、端口和网络。'))
+      })
+      client.once('close', () => {
+        if (!ready) fail(failure('服务器已关闭连接。'))
+        else this.close(id)
+      })
+      client.once('ready', () => {
+        clearTimeout(timer)
+        if (!this.sessions.has(id)) return client.destroy()
+        ready = true
+        this.renew(id, session)
+        resolve({ state: 'connected', id })
+      })
+      try {
+        client.connect({
+          host: login.host, port: +login.port, username: login.user, password: login.password,
+          readyTimeout: 15000, keepaliveInterval: 15000, keepaliveCountMax: 2,
+          hostVerifier(key: Buffer) {
+            const fingerprint = 'SHA256:' + createHash('sha256').update(key).digest('base64').replace(/=+$/, '')
+            if (login.fingerprint === fingerprint) return true
+            denied = login.fingerprint
+              ? failure('主机指纹已改变，已阻止登录。请先向服务器管理员核实。')
+              : { state: 'verify', fingerprint }
+            return false
+          },
+        })
+      } catch { fail(failure('SSH 客户端启动失败。')) }
+    })
+  }
+
+  async snapshot(id: string): Promise<Snapshot> {
+    const session = this.sessions.get(id)
+    if (!session) return { state: 'closed' }
+    this.renew(id, session)
+    session.reading ??= collect(session.client).finally(() => { session.reading = undefined })
+    try {
+      return { state: 'ok', metrics: await session.reading }
+    } catch {
+      return { state: this.sessions.has(id) ? 'unavailable' : 'closed' }
+    }
+  }
+}

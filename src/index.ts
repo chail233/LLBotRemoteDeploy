@@ -1,4 +1,5 @@
 import type { Context } from '@luckylillia-dev/plugin-sdk'
+import { Sessions, validLogin } from './ssh.js'
 
 export const name = 'remote-deploy'
 export const inject = ['webuiServer']
@@ -12,9 +13,29 @@ export interface PluginStatus {
 const prefix = '/api/remote-deploy'
 
 export function apply(ctx: Context) {
+  const sessions = new Sessions()
+  ctx.fiber.effect(() => () => sessions.dispose())
   ctx.webuiServer.route(prefix, {
-    fetch(request) {
-      if (new URL(request.url).pathname !== prefix + '/status') {
+    async fetch(request) {
+      const path = new URL(request.url).pathname
+      if (['/connect', '/dashboard', '/disconnect'].some(action => path === prefix + action)) {
+        if (request.method !== 'POST') {
+          return Response.json({ success: false, message: '仅支持 POST' }, { status: 405, headers: { Allow: 'POST' } })
+        }
+        const body = await request.json().catch(() => null)
+        const invalid = () => Response.json({ success: false, message: '连接参数无效' }, { status: 400 })
+        if (path === prefix + '/connect') {
+          if (!validLogin(body)) return invalid()
+          return Response.json({ success: true, data: await sessions.connect(body) })
+        }
+        if (typeof body?.id !== 'string') return invalid()
+        if (path === prefix + '/disconnect') {
+          sessions.close(body.id)
+          return Response.json({ success: true, data: null })
+        }
+        return Response.json({ success: true, data: await sessions.snapshot(body.id) })
+      }
+      if (path !== prefix + '/status') {
         return Response.json({ success: false, message: '接口不存在' }, { status: 404 })
       }
       if (request.method !== 'GET') {

@@ -5,8 +5,12 @@
   "description": "通过 SSH 部署并管理 Linux 服务器上的 LuckyLillia CLI",
   "type": "module",
   "main": "lib/index.js",
-  "files": ["lib"],
-  "keywords": ["luckylillia-plugin"],
+  "files": [
+    "lib"
+  ],
+  "keywords": [
+    "luckylillia-plugin"
+  ],
   "engines": {
     "node": ">=24"
   },
@@ -28,6 +32,7 @@
     "@satorijs/protocol": "^1.7.0",
     "@types/node": "^24.12.4",
     "@types/react": "^19.0.0",
+    "@types/ssh2": "^1.15.6",
     "cordis": "4.0.0-rc.11",
     "schemastery": "^3.18.0",
     "typescript": "^7.0.2",
@@ -39,7 +44,14 @@
     "category": "tool",
     "icon": "server",
     "preview": true,
-    "service": { "required": ["webuiServer"] },
+    "service": {
+      "required": [
+        "webuiServer"
+      ]
+    },
     "webui": "lib/webui/index.js"
+  },
+  "dependencies": {
+    "ssh2": "^1.17.0"
   }
 }
