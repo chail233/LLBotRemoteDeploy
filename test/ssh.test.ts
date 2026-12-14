@@ -27,7 +27,19 @@ it('在本机 SSH 服务器核对指纹后登录、采集指标并断开', async
     .export({ format: 'pem', type: 'pkcs1' })
   let logins = 0
   const commands: string[] = []
-  const requests: string[] = []
+  const path = "/home/user/Lucky Lillia's CLI"
+  const core = path + '/bin/llbot'
+  const files = new Map([
+    [path + '/LuckyLillia.sh', ''],
+    [core + '/llbot.js', ''],
+    [core + '/llbot-core.js', ''],
+    [core + '/llbot-manager.js', ''],
+    [core + '/package.json', '{"name":"llonebot-dist","version":"9.0.13"}'],
+    [core + '/data/manager.json', '{"gateway":{"port":4321}}'],
+  ])
+  const targets: string[] = []
+  let denyForward = false
+  let denySftp = false
   const server = new ssh2.Server({ hostKeys: [privateKey] }, client => {
     client.on('error', () => {})
     client.on('authentication', auth => {
@@ -36,19 +48,43 @@ it('在本机 SSH 服务器核对指纹后登录、采集指标并断开', async
       if (auth.username === 'admin' && auth.password === 'fixture') auth.accept()
       else auth.reject(['password'])
     })
+    client.on('tcpip', (open, deny, info) => {
+      targets.push(info.destIP + ':' + info.destPort)
+      if (denyForward) return deny()
+      const channel = open()
+      channel.once('data', () => channel.end('HTTP/1.1 403 Forbidden\r\nX-Webui-Auth: required\r\nContent-Length: 0\r\n\r\n'))
+    })
     client.on('session', accept => {
-      accept().on('exec', (open, _deny, info) => {
+      const session = accept()
+      session.on('sftp', (open, deny) => {
+        if (denySftp) return deny()
+        const s = open()
+        const attrs = { mode: 0o100644, uid: 0, gid: 0, size: 0, atime: 0, mtime: 0 }
+        s.on('REALPATH', (id, name) => {
+          if (name === '/restricted') return s.status(id, 3)
+          if (name !== path && name !== '.') return s.status(id, 2)
+          s.name(id, [{ filename: name === '.' ? '/home/user' : path, longname: name, attrs }])
+        })
+        s.on('STAT', (id, name) => {
+          const data = files.get(name)
+          if (data === undefined) return s.status(id, 2)
+          s.attrs(id, { ...attrs, size: Buffer.byteLength(data) })
+        })
+        s.on('OPEN', (id, name) => s.handle(id, Buffer.from(name)))
+        s.on('READ', (id, handle, offset, length) => {
+          const bytes = Buffer.from(files.get(handle.toString()) ?? '')
+          if (offset >= bytes.length) return s.status(id, 1)
+          s.data(id, bytes.subarray(offset, offset + length))
+        })
+        s.on('CLOSE', id => s.status(id, 0))
+      })
+      session.on('exec', (open, _deny, info) => {
         commands.push(info.command)
         const channel = open()
         if (info.command === inspectCommand) {
-          let body = ''
-          channel.on('data', (buf: Buffer) => { body += buf.toString() })
-          channel.on('end', () => {
-            requests.push(body)
-            channel.write(JSON.stringify({ items: [], warnings: [] }))
-            channel.exit(0)
-            channel.end()
-          })
+          channel.write('/proc/42\t' + core + '\tllbot-manager.js\t\ndone\n@system\nLoadState=not-found\n@user\nLoadState=not-found\n')
+          channel.exit(0)
+          channel.end()
           return
         }
         channel.write(sample)
@@ -82,13 +118,21 @@ it('在本机 SSH 服务器核对指纹后登录、采集指标并断开', async
     expect(result.state).toBe('connected')
     const session = { id: result.id }
     expect(await post('dashboard', session)).toEqual({ state: 'ok', metrics: parseMetrics(sample) })
-    const path = "/home/user/Lucky Lillia's CLI"
-    expect(await post('detect', { ...session, path })).toEqual({
-      state: 'ok', inventory: { items: [], warnings: [] },
+    expect(await post('detect', session)).toMatchObject({
+      state: 'ok', inventory: { items: [{ path, complete: true, version: '9.0.13',
+        state: 'running', pid: 42, port: 4321, web: 'online' }], warnings: [] },
     })
-    expect(requests.map(value => JSON.parse(value))).toEqual([{ path, web: true }])
+    expect(targets).toEqual(['127.0.0.1:4321'])
     expect(commands).toEqual([probe, inspectCommand])
     expect(inspectCommand).not.toContain(path)
+    expect((await post('detect', { ...session, path, web: false })).inventory.items[0].web).toBe('unchecked')
+    expect(targets).toHaveLength(1)
+    denyForward = true
+    expect((await post('detect', { ...session, path })).inventory.items[0].web).toBe('unreachable')
+    const denied = await post('detect', { ...session, path: '/restricted' })
+    expect(denied.inventory.warnings).toHaveLength(1)
+    denySftp = true
+    expect((await post('detect', session)).state).toBe('error')
     await post('disconnect', session)
     expect(await post('dashboard', session)).toEqual({ state: 'closed' })
   } finally {

@@ -1,7 +1,8 @@
 import { createHash, randomUUID } from 'node:crypto'
 import ssh2, { type Client } from 'ssh2'
 import { collect, type Metrics } from './metrics.js'
-import { detect, type Detection } from './inspect.js'
+import { detect } from './inspect.js'
+import type { Detection } from './detection/types.js'
 
 interface Login {
   host: string

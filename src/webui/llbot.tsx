@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { WebUIContext } from '@luckylillia-dev/plugin-sdk/webui'
-import type { Detection, Installation, Inventory } from '../inspect.js'
+import type { Detection, Installation, Inventory } from '../detection/types.js'
 
 const states = { running: '运行中', stopped: '已停止', idle: '未发现运行进程', unknown: '运行状态未知' }
 const panels = { online: '可访问', unknown: '身份未确认', unreachable: '无法访问', unchecked: '未探测' }
