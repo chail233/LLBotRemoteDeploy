@@ -13,9 +13,26 @@ export const failures: Record<number, string> = {
   30: '无法确认插件部署记录、版本或服务目录，已取消更新。',
   31: '更新失败，已恢复旧目录。请检查原服务状态。',
   32: '更新中断，请检查安装目录、备份和服务状态。',
+  34: '独立 Node.js 24 安装失败，请检查 curl、tar、xz、系统兼容性和访问 nodejs.org 的网络。',
   33: '已有部署任务正在执行。',
   29: '无法注册或启动 llbot.service，请检查远端服务状态和日志。已保留安装文件。',
 }
+
+// Older glibc cannot load the native CLI launcher. Run the bundled supervisor directly.
+const standaloneNode = `case "$arch" in
+  x64) digest=e18f625c59096773a08eabc889e41a9b44a265478ca3ad36441b66f8216dde17 ;;
+  arm64) digest=1d72b6c0f94bed300f455af7a57c373b1b899cf6768c51176b336a200db5de31 ;;
+  *) exit 20 ;;
+esac
+echo RUNTIME
+package="node-v24.24.0-linux-$arch"
+curl -fsS --max-time 150 "https://nodejs.org/dist/v24.24.0/$package.tar.xz" -o "$tmp/node.tar.xz" || exit 34
+printf '%s  %s\\n' "$digest" "$tmp/node.tar.xz" | sha256sum -c - >/dev/null || exit 34
+tar -xJOf "$tmp/node.tar.xz" "$package/bin/node" > "$tmp/node" || exit 34
+chmod 755 "$tmp/node"
+"$tmp/node" --version >/dev/null || exit 34
+mv -T "$tmp/node" "$app/bin/llbot/node"
+`
 
 // Parameter values are validated numbers and pinned constants. Passwords and ZIP bytes use stdin only.
 function checks(port: number, current?: string) {
@@ -53,6 +70,24 @@ fi
 dest="$base/llbot"
 unit="$unitdir/llbot.service"
 ctl() { systemctl "--$scope" "$@"; }
+if [ "$scope" = system ]; then
+  ${current ? `if [ "$(ctl show llbot.service -p WorkingDirectory --value)" = /opt/LuckyLillia ]; then dest=/opt/LuckyLillia; fi` :
+    `if [ -d "$dest/.git" ] && [ ! -L "$dest" ] && [ -d "$dest/src" ] &&
+     [ ! -e "$dest/LuckyLillia.sh" ] && [ ! -e "$dest/bin/llbot" ] &&
+     grep -Eq '"name"[[:space:]]*:[[:space:]]*"lucky-lillia-bot"' "$dest/package.json"; then
+    dest=/opt/LuckyLillia
+  fi`}
+fi
+launch="$dest/LuckyLillia.sh --headless"
+direct="$dest/bin/llbot/node $dest/bin/llbot/llbot.js --ntqq-mode=direct"
+if [ -f "$unit" ] && grep -Fxq "ExecStart=$direct --webui-port=$port" "$unit"; then
+  launch=$direct
+elif [ ! -e "$unit" ] && getconf GNU_LIBC_VERSION 2>/dev/null | awk -F '[ .]' 'END {exit !($1=="glibc" && $2==2 && $3<34)}'; then
+  launch=$direct
+fi
+if [ "$launch" = "$direct" ]; then
+  for cmd in curl tar xz; do command -v "$cmd" >/dev/null || exit 34; done
+fi
 [ -w "$base" ] && df -Pk "$base" | awk 'END {exit !($4 >= 524288)}' || exit 26
 ${current ? updateChecks(current) : `[ ! -e "$dest" ] && [ ! -L "$dest" ] && [ ! -e "$unit" ] && [ ! -L "$unit" ] || exit 22
 state=$(ctl show llbot.service --property=LoadState --value 2>/dev/null || true)
@@ -73,10 +108,11 @@ export function preflight(port: number, current?: string) {
   return checks(port, current) + 'echo "DEST:$dest"\n' + 'echo "READY:$arch:$scope:$extra"'
 }
 
-export function install(port: number, asset: Asset, current?: string) {
+export function install(port: number, asset: Asset, current?: string, alternate = false) {
   const { arch, version, sha256 } = asset
   return checks(port, current) + `
 [ "$arch" = "${arch}" ] || exit 20
+[ "$dest" = "$base/${alternate ? 'LuckyLillia' : 'llbot'}" ] || exit 22
 tmp=$(mktemp -d "$base/.llbot-setup.XXXXXXXX") || exit 26
 trap 'rm -rf -- "$tmp"' EXIT
 ${current ? '' : 'IFS= read -r secret || exit 27'}
@@ -89,6 +125,9 @@ for file in LuckyLillia.sh bin/llbot/llbot.js bin/llbot/llbot-core.js bin/llbot/
   [ -f "$app/$file" ] || exit 28
 done
 grep -Eq '"version"[[:space:]]*:[[:space:]]*"${version.replaceAll('.', '[.]')}"' "$app/bin/llbot/package.json" || exit 28
+if [ "$launch" = "$direct" ]; then
+${standaloneNode}
+fi
 chmod 700 "$app" "$app/LuckyLillia.sh"
 mkdir -p "$app/bin/llbot/data" "$unitdir"
 cat > "$app/.remote-deploy.json" <<'RECORD'
@@ -106,7 +145,8 @@ Type=simple
 $service_user
 WorkingDirectory=$dest
 Environment=LLBOT_WEBUI_HOST=127.0.0.1
-ExecStart=$dest/LuckyLillia.sh --headless --webui-port=$port
+Environment=LLBOT_DATA_DIR=$dest/bin/llbot/data
+ExecStart=$launch --webui-port=$port
 Restart=on-failure
 RestartSec=10
 TimeoutStopSec=45
@@ -140,7 +180,7 @@ for dir in "$dest/bin" "$dest/bin/llbot" "$dest/bin/llbot/data"; do
 done
 grep -Fq '"managedBy":"luckylillia-plugin-remote-deploy"' "$dest/.remote-deploy.json" || exit 30
 grep -Eq '"version"[[:space:]]*:[[:space:]]*"${current.replaceAll('.', '[.]')}"' "$dest/bin/llbot/package.json" || exit 30
-grep -Fqx "ExecStart=$dest/LuckyLillia.sh --headless --webui-port=$port" "$unit" || exit 30
+grep -Fqx "ExecStart=$launch --webui-port=$port" "$unit" || exit 30
 if [ "$scope" = system ]; then grep -Fxq 'User=llbot' "$unit" || exit 30; fi`
 }
 

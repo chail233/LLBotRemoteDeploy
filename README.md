@@ -24,8 +24,8 @@
 
 自动检测未发现 CLI 时，在「LLBot 服务」中点击「一键部署 LLBot」。选择空闲端口（默认 3080），设置并另行保存 12–128 位 WebUI 密码，点击「确认部署」。请等待进度结束，仪表盘会重新检测。
 
-- 支持 Linux x64 和 ARM64。远端需要 systemd、bash、unzip、sha256sum、常用 GNU 工具和至少 512 MiB 可用空间。管理端从 GitHub Releases 获取最新正式版，按架构选择 CLI 包，上传前后均校验 SHA-256。远端首次启动可能需要联网下载 Node.js。
-- root 登录时创建独立的 llbot 系统账号，安装至 `/opt/llbot`。普通账号安装至 `~/llbot`，需要可用的用户级 systemd。未启用 linger 时，退出登录后用户服务可能停止。
+- 支持 Linux x64 和 ARM64。远端需要 systemd、bash、unzip、sha256sum、常用 GNU 工具和至少 512 MiB 可用空间。管理端从 GitHub Releases 获取最新正式版，按架构选择 CLI 包，上传前后均校验 SHA-256。远端首次启动可能需要联网下载 Node.js。glibc 低于 2.34 时使用 curl、tar 和 xz 从 nodejs.org 安装独立的 Node.js 24，校验后直接运行 CLI 内的 llbot.js，不修改系统 Node.js。
+- root 登录时创建独立的 llbot 系统账号，安装至 `/opt/llbot`。若该目录是 LuckyLilliaBot 源码仓库，改用 `/opt/LuckyLillia`，保留原仓库。普通账号安装至 `~/llbot`，需要可用的用户级 systemd。未启用 linger 时，退出登录后用户服务可能停止。
 - 已发现安装、目标目录或同名服务时停止部署。注册失败后可能保留安装目录和账号。可以用 `journalctl -u llbot.service` 查看系统服务日志，用户服务使用 `journalctl --user -u llbot.service`。
 - 面板只监听远端回环地址。新密码写入远端 `bin/llbot/data/webui_token.txt`，插件不在本地保存面板密码。可在本机执行 `ssh -N -L 127.0.0.1:13080:127.0.0.1:3080 user@host`，再访问 `http://127.0.0.1:13080`。按实际情况替换 SSH 用户、地址和远端面板端口。
 

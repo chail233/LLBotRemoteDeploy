@@ -33,7 +33,7 @@ function execute(client: Client, command: string, input?: Buffer, report?: (line
       if (code === 0) resolve(output)
       else reject(new DeployError(failures[code ?? -1] ?? '远端命令失败或超时，请重新检测并检查 Linux 环境和权限。'))
     }
-    const timer = setTimeout(() => { finish(); channel?.close() }, input ? 180000 : 20000)
+    const timer = setTimeout(() => { finish(); channel?.close() }, input ? 360000 : 20000)
     try {
       client.exec(command, (err, stream) => {
         if (err) return finish()
@@ -44,6 +44,7 @@ function execute(client: Client, command: string, input?: Buffer, report?: (line
           output += chunk.toString()
           if (output.length > 8192) { finish(); stream.close(); return }
           if (output.includes('REGISTER\n')) report?.('REGISTER')
+          else if (output.includes('RUNTIME\n')) report?.('RUNTIME')
           else if (output.includes('EXTRACT\n')) report?.('EXTRACT')
         })
         stream.once('error', () => finish())
@@ -72,7 +73,8 @@ export async function deploy(client: Client, options: Options, task: Deployment)
     const match = /^READY:(x64|arm64):(system|user):(login)?$/m.exec(raw)
     if (!match) throw new DeployError('无法确认目标架构和服务模式。')
     const arch = match[1] === 'x64' ? 'x64' : 'arm64'
-    const path = match[2] === 'system' ? '/opt/llbot' : '~/llbot'
+    const alternate = match[2] === 'system' && /^DEST:\/opt\/LuckyLillia$/m.test(raw)
+    const path = alternate ? '/opt/LuckyLillia' : match[2] === 'system' ? '/opt/llbot' : '~/llbot'
     update(2, '正在查询 GitHub 最新正式版')
     const { version, files } = await latest().catch(() => { throw new DeployError('无法获取 GitHub 正式版，请检查网络、API 限额和发行包。') })
     if (current && version.localeCompare(current, 'en', { numeric: true }) <= 0)
@@ -87,8 +89,9 @@ export async function deploy(client: Client, options: Options, task: Deployment)
     update(3, '正在通过 SSH 上传到 ' + path)
     const input = updating ? archive : Buffer.concat([Buffer.from(options.password + '\n'), archive])
     try {
-      const result = await execute(client, install(port, asset, current), input, stage => {
-        if (stage === 'EXTRACT') update(4, updating ? '正在解压新版本' : '正在解压并写入面板配置')
+      const result = await execute(client, install(port, asset, current, alternate), input, stage => {
+        if (stage === 'RUNTIME') update(4, '正在下载并校验独立 Node.js 24 运行时')
+        else if (stage === 'EXTRACT') update(4, updating ? '正在解压新版本' : '正在解压并写入面板配置')
         else update(5, updating ? '正在停服、备份数据并切换版本' : '正在注册并启动 llbot.service')
       })
       task.backup = /^BACKUP:(.+)$/m.exec(result)?.[1]

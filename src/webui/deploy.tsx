@@ -141,7 +141,7 @@ export function DeployPanel({ ctx, id, items, available, onBusy, onComplete }: P
     {available && !items.length && !running && !submitting.current && (open ?
       <form className="rd-install rd-deploy" onSubmit={event => { event.preventDefault(); void submit() }}>
         <strong>部署 LuckyLillia CLI {version && 'v' + version} · Linux x64 / ARM64</strong>
-        <p>root 登录时创建独立 llbot 账号，安装至 /opt/llbot。普通账号安装至 ~/llbot。将启用并启动对应的 systemd 服务。</p>
+        <p>root 登录时创建独立 llbot 账号，安装至 /opt/llbot。若该目录是 LLBot 源码仓库，则改用 /opt/LuckyLillia。普通账号安装至 ~/llbot。将启用并启动对应的 systemd 服务。</p>
         <p>面板仅监听远端 127.0.0.1。请单独保存面板密码，部署后通过 SSH 隧道访问。首次启动可能下载 Node.js。</p>
         <label>WebUI 端口
           <input className="input-field" type="number" min={1024} max={65535} value={port}

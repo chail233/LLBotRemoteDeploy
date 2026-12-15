@@ -7,7 +7,7 @@ command -v awk >/dev/null && command -v tr >/dev/null && command -v readlink >/d
 [ -r /proc/1/comm ] || echo denied
 for d in /proc/[0-9]*; do
   read -r name < "$d/comm" 2>/dev/null || continue
-  case "$name" in node|nodejs) ;; *) continue ;; esac
+  case "$name" in node|nodejs|MainThread) ;; *) continue ;; esac
   [ -r "$d/cmdline" ] || { echo denied; continue; }
   entry=$(tr '\000' '\n' < "$d/cmdline" | awk '
     /(^|\/)llbot(-manager|-core)?\.js$/ && !file {file=$0}
