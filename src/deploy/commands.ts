@@ -10,12 +10,12 @@ export const failures: Record<number, string> = {
   26: '安装位置不可写或可用空间不足 512 MiB。',
   27: '远端安装包校验失败，未启动服务。',
   28: 'CLI 解压失败或安装文件不完整。',
+  29: '无法注册或启动 llbot.service，请检查远端服务状态和日志。已保留安装文件。',
   30: '无法确认插件部署记录、版本或服务目录，已取消更新。',
   31: '更新失败，已恢复旧目录。请检查原服务状态。',
   32: '更新中断，请检查安装目录、备份和服务状态。',
-  34: '独立 Node.js 24 安装失败，请检查 curl、tar、xz、系统兼容性和访问 nodejs.org 的网络。',
   33: '已有部署任务正在执行。',
-  29: '无法注册或启动 llbot.service，请检查远端服务状态和日志。已保留安装文件。',
+  34: '独立 Node.js 24 安装失败，请检查 curl、tar、xz、系统兼容性和访问 nodejs.org 的网络。',
 }
 
 // Older glibc cannot load the native CLI launcher. Run the bundled supervisor directly.
@@ -47,7 +47,7 @@ case "$(uname -m)" in
   aarch64|arm64) arch=arm64 ;;
   *) exit 20 ;;
 esac
-for cmd in bash unzip sha256sum mktemp awk df mv chmod cat; do
+for cmd in bash unzip sha256sum mktemp awk df mv chmod cat grep sleep; do
   command -v "$cmd" >/dev/null || exit 21
 done
 port=${port}
@@ -70,6 +70,10 @@ fi
 dest="$base/llbot"
 unit="$unitdir/llbot.service"
 ctl() { systemctl "--$scope" "$@"; }
+started() {
+  # Type=simple can report active before the launcher exits. Check again before RestartSec.
+  ctl is-active --quiet llbot.service && sleep 3 && ctl is-active --quiet llbot.service
+}
 if [ "$scope" = system ]; then
   ${current ? `if [ "$(ctl show llbot.service -p WorkingDirectory --value)" = /opt/LuckyLillia ]; then dest=/opt/LuckyLillia; fi` :
     `if [ -d "$dest/.git" ] && [ ! -L "$dest" ] && [ -d "$dest/src" ] &&
@@ -160,7 +164,7 @@ if [ "$scope" = system ]; then
 fi
 mv -Tn "$app" "$dest" && [ ! -d "$app" ] || exit 22
 (set -C; cat "$tmp/llbot.service" > "$unit") || exit 29
-ctl daemon-reload && ctl enable --now llbot.service && ctl is-active --quiet llbot.service || exit 29
+ctl daemon-reload && ctl enable --now llbot.service && started || exit 29
 `}
 echo STARTED`
 }
@@ -178,6 +182,8 @@ done
 grep -Fq '"managedBy":"luckylillia-plugin-remote-deploy"' "$dest/.remote-deploy.json" || exit 30
 grep -Eq '"version"[[:space:]]*:[[:space:]]*"${current.replaceAll('.', '[.]')}"' "$dest/bin/llbot/package.json" || exit 30
 grep -Fqx "ExecStart=$launch --webui-port=$port" "$unit" || exit 30
+grep -Fqx "Environment=LLBOT_DATA_DIR=$dest/bin/llbot/data" "$unit" || exit 30
+grep -Fqx "Environment=LLBOT_WEBUI_HOST=127.0.0.1" "$unit" || exit 30
 if [ "$scope" = system ]; then grep -Fxq 'User=llbot' "$unit" || exit 30; fi`
 }
 
@@ -188,8 +194,8 @@ backup=$(mktemp -d "$base/llbot-backup.XXXXXXXX") || exit 26
 echo "BACKUP:$backup"
 was_active=no
 if ctl is-active --quiet llbot.service; then was_active=yes; fi
-ctl stop llbot.service || exit 32
 rollback() {
+  trap '' HUP INT TERM
   if [ -d "$backup/llbot" ]; then
     if [ -d "$dest" ]; then
       ctl stop llbot.service || exit 32
@@ -197,11 +203,14 @@ rollback() {
     fi
     mv -T "$backup/llbot" "$dest" || exit 32
   fi
-  if [ "$was_active" = yes ]; then ctl start llbot.service || exit 32; fi
+  if [ "$was_active" = yes ]; then ctl start llbot.service && started || exit 32; fi
   exit 31
 }
+trap rollback HUP INT TERM
+ctl stop llbot.service || exit 32
 cp -a "$dest/bin/llbot/data/." "$app/bin/llbot/data/" || rollback
 mv -T "$dest" "$backup/llbot" || rollback
 mv -T "$app" "$dest" || rollback
-ctl start llbot.service && ctl is-active --quiet llbot.service || rollback
+ctl start llbot.service && started || rollback
+trap - HUP INT TERM
 `

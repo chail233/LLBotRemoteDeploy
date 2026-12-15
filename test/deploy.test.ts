@@ -41,7 +41,9 @@ async function run(check = 0, install = 0, update = false) {
         stderr: { resume() {} },
         end(input?: Buffer) {
           if (input) payload = input.toString()
-          stream.emit('data', Buffer.from(input ? 'EXTRACT\nREGISTER\nSTARTED\n' : 'DEST:/home/user/llbot\nREADY:arm64:user:login\n'))
+          if (input && update) stream.emit('data', Buffer.from('EXTRACT\nREGISTER\nBACK'))
+          stream.emit('data', Buffer.from(!input ? 'DEST:/home/user/llbot\nREADY:arm64:user:login\n'
+            : update ? 'UP:/home/user/llbot-backup.test\nSTARTED\n' : 'EXTRACT\nREGISTER\nSTARTED\n'))
           stream.emit('close', input ? install : check)
         },
       })
@@ -87,21 +89,35 @@ it('拒绝预发布、非官方地址、无摘要和异常版本号', () => {
     expect(() => parseRelease({ ...release, ...change })).toThrow()
 })
 
-it.each([
-  ['9.99.9', true, 'ready'], ['10.0.1', true, 'error'], ['10.0.2', true, 'error'], ['9.0.0', false, 'error'],
-] as const)('更新 %s，托管状态 %s', async (version, managed, expected) => {
+function existing(version: string, managed: boolean) {
   vi.mocked(detect).mockResolvedValue({ state: 'ok', inventory: { warnings: [], items: [{
     path: '/home/user/llbot', version, managed, complete: true, port: 4000, state: 'running',
     service: { name: 'llbot.service', active: 'active', enabled: 'enabled', scope: 'user' },
     pid: 42, web: 'unchecked',
   }] } })
+}
+
+it.each([
+  ['9.99.9', true, 'ready'], ['10.0.1', true, 'error'], ['10.0.2', true, 'error'], ['9.0.0', false, 'error'],
+] as const)('更新 %s，托管状态 %s', async (version, managed, expected) => {
+  existing(version, managed)
   const { task, payload, commands } = await run(0, 0, true)
   expect(task.state).toBe(expected)
   if (expected === 'ready') {
+    expect(task.backup).toBe('/home/user/llbot-backup.test')
     expect(payload).toBe('zip')
     expect(commands[1]).toContain('rollback')
     expect(commands[1]).not.toContain('webui_token.txt')
   } else expect(download).not.toHaveBeenCalled()
+})
+
+it('更新失败保留分段返回的备份路径，已恢复旧目录时不误报备份', async () => {
+  existing('9.0.1', true)
+  const interrupted = await run(0, 32, true)
+  expect(interrupted.task).toMatchObject({ state: 'error', backup: '/home/user/llbot-backup.test' })
+  const restored = await run(0, 31, true)
+  expect(restored.task.backup).toBeUndefined()
+  expect(restored.task.message).toContain('已恢复')
 })
 
 it('未设密码的原版 WebUI 可以完成首次部署', async () => {

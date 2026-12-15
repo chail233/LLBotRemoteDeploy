@@ -110,7 +110,7 @@ export function DeployPanel({ ctx, id, items, available, onBusy, onComplete }: P
           </span>)}</div>
       </>}
       <p>{task.message}</p>
-      {task.backup && <p>旧版本备份目录 {task.backup}</p>}
+      {task.backup && <p>{task.state === 'error' ? '请检查更新工作目录' : '备份目录'} {task.backup}</p>}
       {error && <div role="alert">{error}
         <button className="btn-glass" onClick={() => { setError(''); setRetry(retry + 1) }}>查询进度</button>
       </div>}

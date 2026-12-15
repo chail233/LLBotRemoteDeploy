@@ -42,6 +42,7 @@ export function apply(ctx: Context) {
           return Response.json({ success: true, data: null })
         }
         if (path === prefix + '/release') {
+          if (!sessions.has(body.id)) return invalid()
           try {
             const { version } = await latest(body.refresh === true)
             return Response.json({ success: true, data: { version } })

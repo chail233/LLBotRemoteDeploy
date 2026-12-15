@@ -17,19 +17,22 @@ export function validOptions(body: { port: number }) {
   return Number.isInteger(body.port) && body.port >= 1024 && body.port <= 65535 && !('password' in body)
 }
 
-class DeployError extends Error {}
+class DeployError extends Error {
+  constructor(message: string, readonly exitCode?: number) { super(message) }
+}
 
 function execute(client: Client, command: string, input?: Buffer, report?: (line: string) => void) {
   return new Promise<string>((resolve, reject) => {
     let channel: ClientChannel | undefined
     let output = ''
+    let consumed = 0
     let finished = false
     function finish(code?: number) {
       if (finished) return
       finished = true
       clearTimeout(timer)
       if (code === 0) resolve(output)
-      else reject(new DeployError(failures[code ?? -1] ?? '远端命令失败或超时，请重新检测并检查 Linux 环境和权限。'))
+      else reject(new DeployError(failures[code ?? -1] ?? '远端命令失败或超时，请重新检测并检查 Linux 环境和权限。', code))
     }
     const timer = setTimeout(() => { finish(); channel?.close() }, input ? 360000 : 20000)
     try {
@@ -41,9 +44,10 @@ function execute(client: Client, command: string, input?: Buffer, report?: (line
         stream.on('data', (chunk: Buffer) => {
           output += chunk.toString()
           if (output.length > 8192) { finish(); stream.close(); return }
-          if (output.includes('REGISTER\n')) report?.('REGISTER')
-          else if (output.includes('RUNTIME\n')) report?.('RUNTIME')
-          else if (output.includes('EXTRACT\n')) report?.('EXTRACT')
+          for (let end = output.indexOf('\n', consumed); end >= 0; end = output.indexOf('\n', consumed)) {
+            report?.(output.slice(consumed, end).trimEnd())
+            consumed = end + 1
+          }
         })
         stream.once('error', () => finish())
         stream.once('close', finish)
@@ -88,10 +92,10 @@ export async function deploy(client: Client, options: Options, task: Deployment)
     const result = await execute(client, install(port, asset, current, alternate), archive, stage => {
       if (stage === 'RUNTIME') update(4, '正在下载并校验独立 Node.js 24 运行时')
       else if (stage === 'EXTRACT') update(4, updating ? '正在解压新版本' : '正在解压并写入面板配置')
-      else update(5, updating ? '正在停服、备份数据并切换版本' : '正在注册并启动 llbot.service')
+      else if (stage === 'REGISTER') update(5, updating ? '正在停服、备份数据并切换版本' : '正在注册并启动 llbot.service')
+      else if (updating && stage.startsWith('BACKUP:/')) task.backup = stage.slice(7)
     })
-    task.backup = /^BACKUP:(.+)$/m.exec(result)?.[1]
-    if (!result.includes('STARTED')) throw new DeployError('远端未确认启动，请重新检测。')
+    if (!/^STARTED$/m.test(result)) throw new DeployError('远端未确认启动，请重新检测。')
     update(6, '服务已启动，等待 WebUI。首次启动可能需要下载 Node.js。')
     const linger = match[3] ? ' 当前用户未启用 linger，注销后服务可能停止。' : ''
     for (let i = 0; i < 20; i++) {
@@ -109,5 +113,6 @@ export async function deploy(client: Client, options: Options, task: Deployment)
   } catch (error) {
     task.state = 'error'
     task.message = error instanceof DeployError ? error.message : '部署中断，请重新检测远端状态。'
+    if (error instanceof DeployError && error.exitCode === 31) delete task.backup
   }
 }

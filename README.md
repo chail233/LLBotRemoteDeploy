@@ -41,7 +41,9 @@
 
 进入仪表盘会查询 GitHub 最新正式版，结果缓存 5 分钟。「检查更新」可立即刷新。发现较新版本时，使用原部署账号点击「更新 LLBot」并确认。部署和更新都会显示六步进度及下载百分比。
 
-仅支持本插件部署且保留原 systemd 配置的实例。远端需具备 flock 和 cp，并预留复制数据的空间。更新时会短暂停服，复制 `bin/llbot/data`（含密码和配置），旧目录保留在安装目录同级的 `llbot-backup.*/llbot` 中。其他自定义文件仅保留在备份中。切换时若启动命令或即时状态检查失败，会尝试恢复旧目录。后续面板超时只提示排查。确认新版本正常后可自行清理备份。
+仅支持本插件部署且保留原 systemd 配置的实例。远端需具备 flock 和 cp，并预留复制数据的空间。更新时会短暂停服，复制 `bin/llbot/data`（含密码和配置），旧目录保留在安装目录同级的 `llbot-backup.*/llbot` 中。其他自定义文件仅保留在备份中。
+
+切换版本时，插件会在启动后立即检查服务，并在 3 秒后复查。启动失败、任一检查失败或切换脚本收到 HUP、INT、TERM 信号时，会尝试恢复旧目录和原运行状态。断电或强制终止进程时无法保证回滚。后续面板超时只提示排查。确认新版本正常后可自行清理备份。
 
 ## 本地开发
 
@@ -87,4 +89,3 @@ npm run dev
 - [官方插件开发指南](https://github.com/LuckyLilliaDev/LuckyLilliaBot/blob/v9.0.13/docs/getting-started.md)
 - [官方 WebUI 扩展指南](https://github.com/LuckyLilliaDev/LuckyLilliaBot/blob/v9.0.13/docs/webui.md)
 - [Linux CLI 启动器](https://github.com/LuckyLilliaDev/LuckyLillia.CLI)
-- [早期调研与面板接口清单](RESEARCH.md) 记录了 Docker 备选方案，首版计划采用 CLI + systemd。

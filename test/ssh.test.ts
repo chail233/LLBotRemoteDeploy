@@ -22,6 +22,7 @@ it('解析 Linux 资源数据并拒绝残缺输出', () => {
   expect(() => parseMetrics('permission denied')).toThrow()
 })
 
+// This integration test includes multiple SSH handshakes and SFTP scans on both CI platforms.
 it('在本机 SSH 服务器核对指纹后登录、采集指标并断开', async () => {
   const privateKey = generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey
     .export({ format: 'pem', type: 'pkcs1' })
@@ -171,4 +172,4 @@ it('在本机 SSH 服务器核对指纹后登录、采集指标并断开', async
     await app.dispose()
     server.close()
   }
-}, 15000)
+}, 45000)

@@ -52,6 +52,10 @@ function failure(message: string): { state: 'error', message: string } {
 export class Sessions {
   private sessions = new Map<string, Session>()
 
+  has(id: string) {
+    return this.sessions.has(id)
+  }
+
   private renew(id: string, session: Session) {
     clearTimeout(session.expiry)
     if (session.deployment?.state === 'running') return

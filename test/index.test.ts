@@ -23,6 +23,10 @@ it('通过 LLBot 登录保护的路由提供管理端环境信息', async () => 
     const post = await handler.fetch(new Request(url, { method: 'POST' }))
     expect(post.status).toBe(405)
     expect(post.headers.get('Allow')).toBe('GET')
+    const stale = await handler.fetch(new Request(url.replace('/status', '/release'), {
+      method: 'POST', body: JSON.stringify({ id: 'expired', refresh: true }),
+    }))
+    expect(stale.status).toBe(400)
     expect((await handler.fetch(new Request(url + '/unknown'))).status).toBe(404)
   } finally {
     await app.dispose()
