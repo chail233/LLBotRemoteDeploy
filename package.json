@@ -1,7 +1,20 @@
 {
   "name": "luckylillia-plugin-remote-deploy",
   "version": "0.1.0",
-  "private": true,
+  "author": "chail233 (https://github.com/chail233)",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/chail233/LLBotRemoteDeploy.git"
+  },
+  "homepage": "https://github.com/chail233/LLBotRemoteDeploy#readme",
+  "bugs": {
+    "url": "https://github.com/chail233/LLBotRemoteDeploy/issues"
+  },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
   "description": "通过 SSH 部署并管理 Linux 服务器上的 LuckyLillia CLI",
   "type": "module",
   "main": "lib/index.js",
@@ -40,7 +53,7 @@
   },
   "llbot": {
     "title": "远程部署",
-    "description": "通过 SSH 部署并管理 Linux 服务器上的 LuckyLillia CLI",
+    "description": "通过 SSH 在 Linux 上部署和更新 LLBot，查看服务器资源并通过 SSH 隧道访问原版 WebUI。",
     "category": "tool",
     "icon": "server",
     "preview": true,

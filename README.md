@@ -63,7 +63,11 @@ npm run dev
 2. 打开侧边栏「远程部署」，填写测试地址和用户名，确认命令预览与刷新后的配置。无需登录 QQ。
 3. 修改源码时保持 `npm run dev` 运行。若宿主未开启热重载，重新加载插件即可。
 
-也可使用 `npm pack` 创建本地安装包，再通过 WebUI 导入。项目默认禁止发布到 npm。
+也可使用 `npm pack` 创建本地安装包，再通过 WebUI 导入。npm 包名为 `luckylillia-plugin-remote-deploy`。
+
+## 发布
+
+维护者更新 `package.json` 和锁文件中的版本号后，使用对应的 `vX.Y.Z` 标签创建正式 GitHub Release。发布工作流将运行 CI，验证版本后通过 npm 可信发布上传。预发布版本不会自动发布到 npm。项目采用 [MIT 许可证](LICENSE)。
 
 ## 代码结构
 

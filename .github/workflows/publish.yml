@@ -1,0 +1,50 @@
+name: Publish to npm
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-${{ github.ref }}
+
+jobs:
+  test:
+    if: github.repository == 'chail233/LLBotRemoteDeploy' && !github.event.release.prerelease
+    uses: ./.github/workflows/ci.yml
+
+  publish:
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Verify release tag and check for an existing version
+        id: version
+        run: |
+          node --input-type=module <<'JS'
+          import { readFileSync, appendFileSync } from 'node:fs'
+          import { strict as assert } from 'node:assert'
+          const { name, version } = JSON.parse(readFileSync('package.json', 'utf8'))
+          assert.equal(name, 'luckylillia-plugin-remote-deploy')
+          assert.match(version, /^\d+\.\d+\.\d+$/)
+          assert.equal(process.env.GITHUB_REF_NAME, 'v' + version)
+          const r = await fetch('https://registry.npmjs.org/' + name + '/' + version)
+          if (![200, 404].includes(r.status)) throw Error('npm HTTP ' + r.status)
+          appendFileSync(process.env.GITHUB_OUTPUT, 'exists=' + r.ok + '\n')
+          JS
+      - if: steps.version.outputs.exists != 'true'
+        run: npm ci --registry=https://registry.npmjs.org --replace-registry-host=always --ignore-scripts --no-audit
+      - if: steps.version.outputs.exists != 'true'
+        run: npm publish --access public --provenance
