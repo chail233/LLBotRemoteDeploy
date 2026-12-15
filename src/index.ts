@@ -1,6 +1,7 @@
 import type { Context } from '@luckylillia-dev/plugin-sdk'
 import { Sessions, validLogin } from './ssh.js'
 import { validPath } from './inspect.js'
+import { validOptions } from './deploy/index.js'
 
 export const name = 'remote-deploy'
 export const inject = ['webuiServer']
@@ -19,7 +20,7 @@ export function apply(ctx: Context) {
   ctx.webuiServer.route(prefix, {
     async fetch(request) {
       const path = new URL(request.url).pathname
-      if (['/connect', '/dashboard', '/disconnect', '/detect'].some(action => path === prefix + action)) {
+      if (['/connect', '/dashboard', '/disconnect', '/detect', '/deploy', '/deployment'].some(action => path === prefix + action)) {
         if (request.method !== 'POST') {
           return Response.json({ success: false, message: '仅支持 POST' }, { status: 405, headers: { Allow: 'POST' } })
         }
@@ -30,12 +31,19 @@ export function apply(ctx: Context) {
           return Response.json({ success: true, data: await sessions.connect(body) })
         }
         if (typeof body?.id !== 'string') return invalid()
+        if (path === prefix + '/deploy') {
+          if (!validOptions(body)) return invalid()
+          return Response.json({ success: true, data: sessions.deployment(body.id, { port: body.port, password: body.password }) })
+        }
+        if (path === prefix + '/deployment') {
+          return Response.json({ success: true, data: sessions.deployment(body.id) })
+        }
         if (path === prefix + '/detect') {
           if (!validPath(body.path ?? '')) return invalid()
           return Response.json({ success: true, data: await sessions.inspect(body.id, body.path ?? '', body.web !== false) })
         }
         if (path === prefix + '/disconnect') {
-          sessions.close(body.id)
+          sessions.disconnect(body.id)
           return Response.json({ success: true, data: null })
         }
         return Response.json({ success: true, data: await sessions.snapshot(body.id) })

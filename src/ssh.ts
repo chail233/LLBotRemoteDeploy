@@ -3,6 +3,7 @@ import ssh2, { type Client } from 'ssh2'
 import { collect, type Metrics } from './metrics.js'
 import { detect } from './inspect.js'
 import type { Detection } from './detection/types.js'
+import { deploy, type Deployment, type Options } from './deploy/index.js'
 
 interface Login {
   host: string
@@ -36,6 +37,8 @@ interface Session {
   expiry?: NodeJS.Timeout
   reading?: Promise<Metrics>
   inspection?: Promise<Detection>
+  deployment?: Deployment
+  disconnectAfterDeploy?: boolean
 }
 
 function failure(message: string): { state: 'error', message: string } {
@@ -47,6 +50,7 @@ export class Sessions {
 
   private renew(id: string, session: Session) {
     clearTimeout(session.expiry)
+    if (session.deployment?.state === 'running') return
     session.expiry = setTimeout(() => this.close(id), 120_000)
     session.expiry.unref()
   }
@@ -57,6 +61,29 @@ export class Sessions {
     this.sessions.delete(id)
     clearTimeout(session.expiry)
     session.client.destroy()
+  }
+
+  disconnect(id: string) {
+    const session = this.sessions.get(id)
+    if (session?.deployment?.state === 'running') session.disconnectAfterDeploy = true
+    else this.close(id)
+  }
+
+  deployment(id: string, options?: Options): Deployment {
+    const session = this.sessions.get(id)
+    if (!session) return { state: 'error', step: 0, message: 'SSH 会话已断开。' }
+    if (!options || session.deployment?.state === 'running') {
+      return session.deployment ?? { state: 'error', step: 0, message: '没有部署任务。' }
+    }
+    const task: Deployment = { state: 'running', step: 1, message: '检查已有安装、系统架构、端口和权限' }
+    session.deployment = task
+    clearTimeout(session.expiry)
+    void deploy(session.client, options, task).finally(() => {
+      if (this.sessions.get(id) !== session) return
+      if (session.disconnectAfterDeploy) this.close(id)
+      else this.renew(id, session)
+    })
+    return task
   }
 
   dispose() {

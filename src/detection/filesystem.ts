@@ -62,10 +62,12 @@ export async function inspectRoot(fs: ReturnType<typeof filesystem>, path: strin
   ])).every(Boolean)
 
   let managed = false
+  let deployedPort: number | undefined
   if (marker) {
     try {
       const meta = await fs.json(posix.join(path, '.remote-deploy.json'))
       managed = meta.managedBy === 'luckylillia-plugin-remote-deploy' && meta.installType === 'cli' && meta.schemaVersion === 1
+      if (managed && typeof meta.webuiPort === 'number') deployedPort = meta.webuiPort
     } catch { warnings.add('部署记录无法读取') }
   }
 
@@ -74,7 +76,7 @@ export async function inspectRoot(fs: ReturnType<typeof filesystem>, path: strin
     if (port === null) {
       const config = await fs.json(core + '/data/manager.json')
       const gateway = config.gateway as { port?: unknown } | undefined
-      port = Number(gateway?.port ?? 3080)
+      port = Number(gateway?.port ?? deployedPort ?? 3080)
     }
     if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('端口无效')
   } catch {

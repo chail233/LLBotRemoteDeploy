@@ -31,11 +31,11 @@ it('识别缺失、部分安装、已停止和部署记录', async () => {
   install()
   files.add(path + '/.remote-deploy.json')
   records.set(path + '/.remote-deploy.json', {
-    managedBy: 'luckylillia-plugin-remote-deploy', installType: 'cli', schemaVersion: 1,
+    managedBy: 'luckylillia-plugin-remote-deploy', installType: 'cli', schemaVersion: 1, webuiPort: 4080,
   })
   const service = { name: 'llbot.service', scope: 'system', enabled: 'enabled', active: 'inactive' }
   expect(await inspectRoot(fs, path, undefined, service, warnings)).toMatchObject({
-    complete: true, state: 'stopped', managed: true, web: 'unchecked', port: 3080,
+    complete: true, state: 'stopped', managed: true, web: 'unchecked', port: 4080,
   })
 })
 

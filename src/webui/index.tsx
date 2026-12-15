@@ -248,6 +248,9 @@ export default function apply(ctx: WebUIContext) {
     .rd-llbot dt { opacity:.7 }
     .rd-llbot form { display:flex; align-items:end; flex-wrap:wrap; gap:12px }
     .rd-llbot form label { flex:1 1 240px }
+    .rd-llbot .rd-deploy { display:grid; gap:14px; align-items:stretch }
+    .rd-llbot .rd-deploy p { margin:0 }
+    .rd-llbot progress { margin-top:12px }
     .rd-server code { display:block; margin-top:12px; padding:12px; border-radius:8px; background:color-mix(in srgb,currentColor 6%,transparent); overflow-wrap:anywhere; user-select:all }
   `)
   ctx.page({ id: 'deploy', title: '远程部署', icon: 'server', component: RemoteDeployPage })

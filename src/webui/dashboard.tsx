@@ -28,6 +28,7 @@ export function Dashboard({ id, target, ctx, onExit }: Props) {
   const [stamp, setStamp] = useState('')
   const [refresh, setRefresh] = useState(0)
   const [busy, setBusy] = useState(false)
+  const [deploying, setDeploying] = useState(false)
 
   useEffect(() => {
     let active = true
@@ -61,7 +62,7 @@ export function Dashboard({ id, target, ctx, onExit }: Props) {
         <h2>{metrics?.hostname ?? '服务器仪表盘'}</h2>
         <p>{target}</p>
       </div>
-      <button className="btn-glass" onClick={() => onExit('')}>断开连接</button>
+      <button className="btn-glass" disabled={deploying} onClick={() => onExit('')}>断开连接</button>
     </header>
     {error && <div role="alert">{error}</div>}
     {metrics && <>
@@ -83,6 +84,6 @@ export function Dashboard({ id, target, ctx, onExit }: Props) {
       <span className="text-theme-secondary">{stamp ? '上次更新 ' + stamp : '等待首次采集'} · 每 10 秒刷新</span>
       <button className="btn-glass" disabled={busy} onClick={() => setRefresh(refresh + 1)}>{busy ? '读取中…' : '立即刷新'}</button>
     </footer>
-    <LLBotPanel ctx={ctx} id={id} />
+    <LLBotPanel ctx={ctx} id={id} deploying={deploying} onBusy={setDeploying} />
   </section>
 }

@@ -1,5 +1,5 @@
 import type { Client, ClientChannel, SFTPWrapper } from 'ssh2'
-import { inventory } from './detection'
+import { inventory } from './detection/index.js'
 import { processCommand } from './detection/process.js'
 import { serviceCommand } from './detection/systemd.js'
 import type { Detection } from './detection/types.js'

@@ -131,9 +131,18 @@ it('在本机 SSH 服务器核对指纹后登录、采集指标并断开', async
     expect((await post('detect', { ...session, path })).inventory.items[0].web).toBe('unreachable')
     const denied = await post('detect', { ...session, path: '/restricted' })
     expect(denied.inventory.warnings).toHaveLength(1)
+    const options = { ...session, port: 3080, password: 'test-only-password' }
+    const start = commands.length
+    expect((await post('deploy', options)).state).toBe('running')
+    expect((await post('deploy', options)).state).toBe('running')
+    await vi.waitFor(async () => {
+      expect(await post('deployment', session)).toMatchObject({ state: 'error', message: expect.stringContaining('已发现') })
+    }, { timeout: 3000 })
+    expect(commands.slice(start)).toEqual([inspectCommand])
     denySftp = true
     expect((await post('detect', session)).state).toBe('error')
     await post('disconnect', session)
+    expect((await post('deploy', options)).state).toBe('error')
     expect(await post('dashboard', session)).toEqual({ state: 'closed' })
   } finally {
     await app.dispose()

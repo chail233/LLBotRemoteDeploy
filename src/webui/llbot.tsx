@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { WebUIContext } from '@luckylillia-dev/plugin-sdk/webui'
 import type { Detection, Installation, Inventory } from '../detection/types.js'
+import { DeployPanel } from './deploy.js'
 
 const states = { running: '运行中', stopped: '已停止', idle: '未发现运行进程', unknown: '运行状态未知' }
 const panels = { online: '可访问', unknown: '身份未确认', unreachable: '无法访问', unchecked: '未探测' }
@@ -26,7 +27,9 @@ function Details({ item }: { item: Installation }) {
   </div>
 }
 
-export function LLBotPanel({ ctx, id }: { ctx: WebUIContext, id: string }) {
+export function LLBotPanel({ ctx, id, deploying, onBusy }: {
+  ctx: WebUIContext, id: string, deploying: boolean, onBusy: (value: boolean) => void
+}) {
   const [input, setInput] = useState('')
   const [scan, setScan] = useState({ path: '' })
   const [data, setData] = useState<Inventory>()
@@ -36,6 +39,7 @@ export function LLBotPanel({ ctx, id }: { ctx: WebUIContext, id: string }) {
   const valid = !input.trim() || /^(?:~)?\//.test(input.trim())
 
   useEffect(() => {
+    if (deploying) return
     let active = true
     let timer: ReturnType<typeof setTimeout>
     let previous: Inventory | undefined
@@ -74,21 +78,23 @@ export function LLBotPanel({ ctx, id }: { ctx: WebUIContext, id: string }) {
     }
     void check()
     return () => { active = false; clearTimeout(timer) }
-  }, [ctx, id, scan])
+  }, [ctx, id, scan, deploying])
 
   return <section className="rd-llbot">
     <header>
       <h2>LLBot 服务</h2>
-      <span className="text-theme-secondary" role="status">{busy ? '正在检测…' : time && '上次检测 ' + time}</span>
+      <span className="text-theme-secondary" role="status">{deploying ? '部署任务执行中' : busy ? '正在检测…' : time && '上次检测 ' + time}</span>
     </header>
     {error && <div role="alert">{error}{data && ' 下方保留上次检测结果。'}</div>}
-    {data && !data.items.length && <div className="rd-install">
+    {data && !data.items.length && !deploying && <div className="rd-install">
       <strong>{data.warnings.length ? '暂未确认 CLI 安装' : '未检测到 LLBot CLI'}</strong>
       <p>{scan.path ? '检查目录：' + scan.path : '已检查常用目录、服务和可见进程。若安装位置自定义，请指定目录。'}</p>
     </div>}
     {data?.items.map(item => <Details key={item.path} item={item} />)}
     {!!data?.warnings.length && <p>{data.warnings.join(' · ')}</p>}
-    <form onSubmit={event => {
+    <DeployPanel ctx={ctx} id={id} available={!!data && !data.items.length && !scan.path && !error && !deploying}
+      onBusy={onBusy} onComplete={() => { setInput(''); setScan({ path: '' }) }} />
+    {!deploying && <form onSubmit={event => {
       event.preventDefault()
       if (!busy && valid) setScan({ path: input.trim() })
     }}>
@@ -97,7 +103,7 @@ export function LLBotPanel({ ctx, id }: { ctx: WebUIContext, id: string }) {
           onChange={event => setInput(event.target.value)} />
       </label>
       <button className="btn-glass" disabled={busy || !valid}>{input.trim() ? '检测目录' : '重新检测'}</button>
-    </form>
+    </form>}
     {!valid && <div role="alert">请填写绝对路径或以 ~/ 开头的目录。</div>}
   </section>
 }

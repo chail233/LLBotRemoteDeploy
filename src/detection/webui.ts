@@ -2,7 +2,7 @@ import { get } from 'node:http'
 import type { Client, ClientChannel } from 'ssh2'
 import type { Installation } from './types.js'
 
-export function panel(client: Client, port: number): Promise<Installation['web']> {
+export function panel(client: Client, port: number, requirePassword = false): Promise<Installation['web']> {
   return new Promise(resolve => {
     let socket: ClientChannel | undefined
     let done = false
@@ -25,7 +25,8 @@ export function panel(client: Client, port: number): Promise<Installation['web']
         const req = get({ host, port, path: '/api/config', createConnection: () => stream }, res => {
           const reason = res.headers['x-webui-auth']
           const auth = res.statusCode === 401 || res.statusCode === 403
-          finish(auth && ['required', 'locked', 'unset'].includes(String(reason)) ? 'online' : 'unknown')
+          const recognized = reason === 'required' || reason === 'locked' || (!requirePassword && reason === 'unset')
+          finish(auth && recognized ? 'online' : 'unknown')
           res.destroy()
         })
         req.on('error', () => finish('unreachable'))
