@@ -19,9 +19,7 @@ export function DeployPanel({ ctx, id, items, available, onBusy, onComplete }: P
   const [target, setTarget] = useState('')
   const [updating, setUpdating] = useState(false)
   const [open, setOpen] = useState(false)
-  const [password, setPassword] = useState('')
   const [port, setPort] = useState('3080')
-  const [visible, setVisible] = useState(false)
   const [task, setTask] = useState<Deployment>()
   const [error, setError] = useState('')
   const [retry, setRetry] = useState(0)
@@ -48,8 +46,6 @@ export function DeployPanel({ ctx, id, items, available, onBusy, onComplete }: P
     onBusy(false)
     setOpen(false)
     setTarget('')
-    setPassword('')
-    setVisible(false)
     onComplete()
   }
 
@@ -86,12 +82,10 @@ export function DeployPanel({ ctx, id, items, available, onBusy, onComplete }: P
     setTask({ state: 'running', step: 0, message: '正在提交任务…' })
     setError('')
     onBusy(true)
-    setVisible(false)
     setOpen(false)
-    setPassword('')
     try {
       receive(await ctx.api<Deployment>(path ? '/api/remote-deploy/update' : '/api/remote-deploy/deploy', {
-        method: 'POST', body: path ? { id, path } : { id, password, port: Number(port) },
+        method: 'POST', body: path ? { id, path } : { id, port: Number(port) },
       }))
     } catch {
       // A response can be lost after the job has started. Query before offering a retry.
@@ -142,20 +136,14 @@ export function DeployPanel({ ctx, id, items, available, onBusy, onComplete }: P
       <form className="rd-install rd-deploy" onSubmit={event => { event.preventDefault(); void submit() }}>
         <strong>部署 LuckyLillia CLI {version && 'v' + version} · Linux x64 / ARM64</strong>
         <p>root 登录时创建独立 llbot 账号，安装至 /opt/llbot。若该目录是 LLBot 源码仓库，则改用 /opt/LuckyLillia。普通账号安装至 ~/llbot。将启用并启动对应的 systemd 服务。</p>
-        <p>面板仅监听远端 127.0.0.1。请单独保存面板密码，部署后通过 SSH 隧道访问。首次启动可能下载 Node.js。</p>
+        <p>面板仅监听远端 127.0.0.1。部署后请立即打开远程 WebUI，首次进入时自行设置密码。首次启动可能下载 Node.js。</p>
         <label>WebUI 端口
           <input className="input-field" type="number" min={1024} max={65535} value={port}
             onChange={e => setPort(e.target.value)} required />
         </label>
-        <label>新建 WebUI 密码
-          <input className="input-field" type={visible ? 'text' : 'password'} autoComplete="new-password"
-            placeholder="12–128 位，请勿复用 SSH 密码" value={password} minLength={12} maxLength={128}
-            required onChange={e => setPassword(e.target.value)} />
-        </label>
         <div className="rd-command">
-          <button type="button" className="btn-glass" onClick={() => setVisible(!visible)}>{visible ? '隐藏密码' : '显示密码'}</button>
-          <button type="button" className="btn-glass" onClick={() => { setOpen(false); setPassword(''); setVisible(false) }}>取消</button>
-          <button className="btn-primary" disabled={!version || password.length < 12 || password !== password.trim()}>确认部署</button>
+          <button type="button" className="btn-glass" onClick={() => setOpen(false)}>取消</button>
+          <button className="btn-primary" disabled={!version}>确认部署</button>
         </div>
       </form> :
       <button className="btn-primary" onClick={() => setOpen(true)}>一键部署 LLBot</button>)}

@@ -33,9 +33,22 @@ export function filesystem(sftp: SFTPWrapper) {
     if (!info?.isFile()) return {}
     const limit = 256 * 1024
     if (info.size > limit) throw new Error('配置过大')
-    const chunks: Buffer[] = []
-    for await (const chunk of sftp.createReadStream(path, { start: 0, end: limit - 1 })) chunks.push(chunk)
-    const parsed = JSON.parse(Buffer.concat(chunks).toString('utf8'))
+    // Finish CLOSE before the inspection releases the SFTP channel.
+    const handle = await new Promise<Buffer>((resolve, reject) =>
+      sftp.open(path, 'r', (err, value) => err ? reject(err) : resolve(value)))
+    const bytes = Buffer.alloc(info.size)
+    try {
+      let offset = 0
+      while (offset < bytes.length) {
+        const count = await new Promise<number>((resolve, reject) =>
+          sftp.read(handle, bytes, offset, bytes.length - offset, offset, (err, n) => err ? reject(err) : resolve(n)))
+        if (!count) throw new Error('配置读取不完整')
+        offset += count
+      }
+    } finally {
+      await new Promise<void>((resolve, reject) => sftp.close(handle, err => err ? reject(err) : resolve()))
+    }
+    const parsed = JSON.parse(bytes.toString('utf8'))
     return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {}
   }
 

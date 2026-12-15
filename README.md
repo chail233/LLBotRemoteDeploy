@@ -22,12 +22,20 @@
 
 ## 一键部署
 
-自动检测未发现 CLI 时，在「LLBot 服务」中点击「一键部署 LLBot」。选择空闲端口（默认 3080），设置并另行保存 12–128 位 WebUI 密码，点击「确认部署」。请等待进度结束，仪表盘会重新检测。
+自动检测未发现 CLI 时，在「LLBot 服务」中点击「一键部署 LLBot」。选择空闲端口（默认 3080），点击「确认部署」。请等待进度结束，仪表盘会重新检测。
 
 - 支持 Linux x64 和 ARM64。远端需要 systemd、bash、unzip、sha256sum、常用 GNU 工具和至少 512 MiB 可用空间。管理端从 GitHub Releases 获取最新正式版，按架构选择 CLI 包，上传前后均校验 SHA-256。远端首次启动可能需要联网下载 Node.js。glibc 低于 2.34 时使用 curl、tar 和 xz 从 nodejs.org 安装独立的 Node.js 24，校验后直接运行 CLI 内的 llbot.js，不修改系统 Node.js。
 - root 登录时创建独立的 llbot 系统账号，安装至 `/opt/llbot`。若该目录是 LuckyLilliaBot 源码仓库，改用 `/opt/LuckyLillia`，保留原仓库。普通账号安装至 `~/llbot`，需要可用的用户级 systemd。未启用 linger 时，退出登录后用户服务可能停止。
 - 已发现安装、目标目录或同名服务时停止部署。注册失败后可能保留安装目录和账号。可以用 `journalctl -u llbot.service` 查看系统服务日志，用户服务使用 `journalctl --user -u llbot.service`。
-- 面板只监听远端回环地址。新密码写入远端 `bin/llbot/data/webui_token.txt`，插件不在本地保存面板密码。可在本机执行 `ssh -N -L 127.0.0.1:13080:127.0.0.1:3080 user@host`，再访问 `http://127.0.0.1:13080`。按实际情况替换 SSH 用户、地址和远端面板端口。
+- 面板只监听远端回环地址。部署时不预设密码，请立即打开远程 WebUI 自行设密。设密前，能访问服务器回环端口的其他用户也可先设置密码。可在本机执行 `ssh -N -L 127.0.0.1:13080:127.0.0.1:3080 user@host`，再访问 `http://127.0.0.1:13080`。按实际情况替换 SSH 用户、地址和远端面板端口。
+
+## 操作远程 WebUI
+
+在运行 LLBot 管理端的同一台电脑打开「远程部署」，连接 SSH，等「LLBot 服务」显示「待设置密码」或「可访问」。点击「打开远程 WebUI」，在新标签页首次设置密码或使用已有密码登录，即可使用原版面板管理实例、配置插件和查看日志。浏览器拦截弹窗时可点击卡片中的链接，或将临时地址复制到 Edge / Chrome 中。
+
+插件复用当前 SSH 会话，只在管理端的 `127.0.0.1` 监听随机端口。每次建立转发使用独立的 `*.localhost` 地址，面板密码由原版 WebUI 验证。远端须允许 SSH TCP 转发。无需在云服务器开放 WebUI 端口。
+
+保留仪表盘页面。点击「关闭转发」只关闭本机监听和转发连接，服务器上的 LLBot 继续运行。每个会话同时转发一个面板。离开插件、断开 SSH 或会话过期会关闭转发。单独关闭面板标签页不会停止转发。
 
 ## 更新 LLBot
 
@@ -62,6 +70,7 @@ npm run dev
 | `package.json` | 插件清单、WebUI 入口、开发命令 |
 | `src/index.ts` | 注册受 WebUI 登录保护的 `GET /api/remote-deploy/status` |
 | `src/ssh.ts` | SSH 主机校验、密码认证和会话管理 |
+| `src/tunnel.ts`、`src/webui/remote-panel.tsx` | 本机回环端口转发与原版远程 WebUI 入口 |
 | `src/metrics.ts` | 固定只读命令与资源数据解析 |
 | `src/inspect.ts`、`src/detection/` | 通过 SSH、SFTP 与 TCP 转发检测 CLI、服务和面板 |
 | `src/deploy/`、`src/webui/deploy.tsx` | 安装预检、发行包校验、systemd 部署与进度展示 |

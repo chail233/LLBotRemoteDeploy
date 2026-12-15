@@ -12,11 +12,9 @@ export interface Deployment {
   backup?: string
 }
 
-export type Options = { port: number, password: string } | { update: true, path: string }
-export function validOptions(body: { port: number, password: string }) {
-  return Number.isInteger(body.port) && body.port >= 1024 && body.port <= 65535 &&
-    typeof body.password === 'string' && body.password.length >= 12 && body.password.length <= 128 &&
-    body.password === body.password.trim() && !/[\x00-\x1f\x7f]/.test(body.password)
+export type Options = { port: number } | { update: true, path: string }
+export function validOptions(body: { port: number }) {
+  return Number.isInteger(body.port) && body.port >= 1024 && body.port <= 65535 && !('password' in body)
 }
 
 class DeployError extends Error {}
@@ -87,22 +85,21 @@ export async function deploy(client: Client, options: Options, task: Deployment)
       throw new DeployError('官方 CLI 下载或 SHA-256 校验失败。请检查管理端到 GitHub 的网络。')
     })
     update(3, '正在通过 SSH 上传到 ' + path)
-    const input = updating ? archive : Buffer.concat([Buffer.from(options.password + '\n'), archive])
-    try {
-      const result = await execute(client, install(port, asset, current, alternate), input, stage => {
-        if (stage === 'RUNTIME') update(4, '正在下载并校验独立 Node.js 24 运行时')
-        else if (stage === 'EXTRACT') update(4, updating ? '正在解压新版本' : '正在解压并写入面板配置')
-        else update(5, updating ? '正在停服、备份数据并切换版本' : '正在注册并启动 llbot.service')
-      })
-      task.backup = /^BACKUP:(.+)$/m.exec(result)?.[1]
-      if (!result.includes('STARTED')) throw new DeployError('远端未确认启动，请重新检测。')
-    } finally { input.fill(0) }
+    const result = await execute(client, install(port, asset, current, alternate), archive, stage => {
+      if (stage === 'RUNTIME') update(4, '正在下载并校验独立 Node.js 24 运行时')
+      else if (stage === 'EXTRACT') update(4, updating ? '正在解压新版本' : '正在解压并写入面板配置')
+      else update(5, updating ? '正在停服、备份数据并切换版本' : '正在注册并启动 llbot.service')
+    })
+    task.backup = /^BACKUP:(.+)$/m.exec(result)?.[1]
+    if (!result.includes('STARTED')) throw new DeployError('远端未确认启动，请重新检测。')
     update(6, '服务已启动，等待 WebUI。首次启动可能需要下载 Node.js。')
     const linger = match[3] ? ' 当前用户未启用 linger，注销后服务可能停止。' : ''
     for (let i = 0; i < 20; i++) {
-      if (await panel(client, port, true) === 'online') {
+      const status = await panel(client, port)
+      if (status === 'online' || status === 'unset') {
         task.state = 'ready'
         task.message = (updating ? '更新成功' : '部署成功') + ' · v' + version + ' · ' + path + ' · WebUI 127.0.0.1:' + port + linger
+        if (status === 'unset') task.message += ' 请立即打开远程 WebUI 设置密码。'
         return
       }
       await delay(3000)

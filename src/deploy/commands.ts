@@ -34,7 +34,7 @@ chmod 755 "$tmp/node"
 mv -T "$tmp/node" "$app/bin/llbot/node"
 `
 
-// Parameter values are validated numbers and pinned constants. Passwords and ZIP bytes use stdin only.
+// Parameter values are validated numbers and pinned constants. ZIP bytes use stdin only.
 function checks(port: number, current?: string) {
   if (current !== undefined && !/^\d{1,8}\.\d{1,8}\.\d{1,8}$/.test(current)) throw Error('版本无效')
   if (!Number.isInteger(port) || port < 1024 || port > 65535) throw new Error('端口无效')
@@ -115,7 +115,6 @@ export function install(port: number, asset: Asset, current?: string, alternate 
 [ "$dest" = "$base/${alternate ? 'LuckyLillia' : 'llbot'}" ] || exit 22
 tmp=$(mktemp -d "$base/.llbot-setup.XXXXXXXX") || exit 26
 trap 'rm -rf -- "$tmp"' EXIT
-${current ? '' : 'IFS= read -r secret || exit 27'}
 cat > "$tmp/cli.zip" || exit 26
 printf '%s  %s\\n' '${sha256}' "$tmp/cli.zip" | sha256sum -c - >/dev/null || exit 27
 echo EXTRACT
@@ -133,9 +132,7 @@ mkdir -p "$app/bin/llbot/data" "$unitdir"
 cat > "$app/.remote-deploy.json" <<'RECORD'
 {"schemaVersion":1,"managedBy":"luckylillia-plugin-remote-deploy","installType":"cli","installedVersion":"${version}","webuiPort":${port},"serviceName":"llbot.service"}
 RECORD
-${current ? upgrade : `printf '%s\\n' "$secret" > "$app/bin/llbot/data/webui_token.txt"
-unset secret
-cat > "$tmp/llbot.service" <<UNIT
+${current ? upgrade : `cat > "$tmp/llbot.service" <<UNIT
 [Unit]
 Description=LuckyLillia CLI
 After=network-online.target

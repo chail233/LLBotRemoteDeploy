@@ -4,6 +4,8 @@ import { collect, type Metrics } from './metrics.js'
 import { detect } from './inspect.js'
 import type { Detection } from './detection/types.js'
 import { deploy, type Deployment, type Options } from './deploy/index.js'
+import { listen, type Tunnel } from './tunnel.js'
+import { panel } from './detection/webui.js'
 
 interface Login {
   host: string
@@ -39,6 +41,8 @@ interface Session {
   inspection?: Promise<Detection>
   deployment?: Deployment
   disconnectAfterDeploy?: boolean
+  tunnel?: Tunnel
+  opening?: symbol
 }
 
 function failure(message: string): { state: 'error', message: string } {
@@ -59,14 +63,61 @@ export class Sessions {
     const session = this.sessions.get(id)
     if (!session) return
     this.sessions.delete(id)
+    session.tunnel?.close()
     clearTimeout(session.expiry)
     session.client.destroy()
   }
 
   disconnect(id: string) {
+    this.closePanel(id)
     const session = this.sessions.get(id)
     if (session?.deployment?.state === 'running') session.disconnectAfterDeploy = true
     else this.close(id)
+  }
+
+  closePanel(id: string) {
+    const session = this.sessions.get(id)
+    if (!session) return
+    session.opening = undefined
+    session.tunnel?.close()
+    session.tunnel = undefined
+  }
+
+  async openPanel(id: string, path: string) {
+    const session = this.sessions.get(id)
+    if (!session) return failure('SSH 会话已断开，请重新连接。')
+    if (session.opening) return failure('正在建立转发，请稍后重试。')
+    if (session.deployment?.state === 'running') return failure('请等待部署结束。')
+    const key = session.opening = Symbol()
+    const cancelled = () => this.sessions.get(id) !== session || session.opening !== key
+    this.renew(id, session)
+    try {
+      // Only forward the port of a verified CLI installation, never a client-supplied port.
+      const result = await detect(session.client, path, false)
+      if (result.state === 'error') return result
+      const item = result.inventory.items.find(i => i.path === path && i.complete)
+      if (!item?.port || (!item.pid && item.service?.active !== 'active'))
+        return failure('未找到正在运行的 LLBot，请重新检测。')
+      const status = await panel(session.client, item.port)
+      if (status !== 'online' && status !== 'unset')
+        return failure('无法确认远程面板身份，请检查 WebUI 和 SSH 转发权限。')
+      if (cancelled()) return failure('已取消转发。')
+      let tunnel = session.tunnel
+      if (!tunnel || tunnel.path !== path || tunnel.port !== item.port) {
+        tunnel = await listen(session.client, path, item.port)
+        if (cancelled()) {
+          tunnel.close()
+          return failure('已取消转发。')
+        }
+        session.tunnel?.close()
+        session.tunnel = tunnel
+      }
+      return { state: 'open' as const, url: tunnel.url }
+    } catch {
+      return failure('无法建立本地转发，请检查 SSH 连接和管理端监听权限。')
+    } finally {
+      if (!cancelled()) session.opening = undefined
+    }
   }
 
   deployment(id: string, options?: Options): Deployment {

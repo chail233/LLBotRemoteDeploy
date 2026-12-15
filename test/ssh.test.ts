@@ -38,6 +38,7 @@ it('在本机 SSH 服务器核对指纹后登录、采集指标并断开', async
     [core + '/data/manager.json', '{"gateway":{"port":4321}}'],
   ])
   const targets: string[] = []
+  let authReason = 'required'
   let denyForward = false
   let denySftp = false
   const server = new ssh2.Server({ hostKeys: [privateKey] }, client => {
@@ -52,7 +53,11 @@ it('在本机 SSH 服务器核对指纹后登录、采集指标并断开', async
       targets.push(info.destIP + ':' + info.destPort)
       if (denyForward) return deny()
       const channel = open()
-      channel.once('data', () => channel.end('HTTP/1.1 403 Forbidden\r\nX-Webui-Auth: required\r\nContent-Length: 0\r\n\r\n'))
+      channel.once('data', (data: Buffer) => {
+        if (data.toString().startsWith('GET / HTTP/1.1'))
+          return channel.end('HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nLLBot')
+        channel.end('HTTP/1.1 403 Forbidden\r\nX-Webui-Auth: ' + authReason + '\r\nContent-Length: 0\r\n\r\n')
+      })
     })
     client.on('session', accept => {
       const session = accept()
@@ -127,11 +132,27 @@ it('在本机 SSH 服务器核对指纹后登录、采集指标并断开', async
     expect(inspectCommand).not.toContain(path)
     expect((await post('detect', { ...session, path, web: false })).inventory.items[0].web).toBe('unchecked')
     expect(targets).toHaveLength(1)
+    const openPanel = () => post('panel/open', { ...session, path, port: 9999 })
+    expect((await post('panel/open', { ...session, path: '/missing' })).state).toBe('error')
+    const opened = await openPanel()
+    expect(opened.state).toBe('open')
+    expect(opened.url).toMatch(/^http:\/\/llbot-[a-f0-9]{24}\.localhost:\d+\/$/)
+    expect(await openPanel()).toEqual(opened)
+    const local = (url: string) => 'http://127.0.0.1:' + new URL(url).port
+    expect(await (await fetch(local(opened.url))).text()).toBe('LLBot')
+    expect(new Set(targets)).toEqual(new Set(['127.0.0.1:4321']))
+    await post('panel/close', session)
+    await expect(fetch(local(opened.url))).rejects.toThrow()
+    authReason = 'unset'
+    expect((await post('detect', session)).inventory.items[0].web).toBe('unset')
+    const second = await openPanel()
+    expect(second.state).toBe('open')
     denyForward = true
+    expect((await openPanel()).state).toBe('error')
     expect((await post('detect', { ...session, path })).inventory.items[0].web).toBe('unreachable')
     const denied = await post('detect', { ...session, path: '/restricted' })
     expect(denied.inventory.warnings).toHaveLength(1)
-    const options = { ...session, port: 3080, password: 'test-only-password' }
+    const options = { ...session, port: 3080 }
     const start = commands.length
     expect((await post('deploy', options)).state).toBe('running')
     expect((await post('deploy', options)).state).toBe('running')
@@ -142,6 +163,8 @@ it('在本机 SSH 服务器核对指纹后登录、采集指标并断开', async
     denySftp = true
     expect((await post('detect', session)).state).toBe('error')
     await post('disconnect', session)
+    await expect(fetch(local(second.url))).rejects.toThrow()
+    expect((await openPanel()).state).toBe('error')
     expect((await post('deploy', options)).state).toBe('error')
     expect(await post('dashboard', session)).toEqual({ state: 'closed' })
   } finally {

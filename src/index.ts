@@ -21,7 +21,8 @@ export function apply(ctx: Context) {
   ctx.webuiServer.route(prefix, {
     async fetch(request) {
       const path = new URL(request.url).pathname
-      if (['/connect', '/dashboard', '/disconnect', '/detect', '/deploy', '/deployment', '/release', '/update'].some(action => path === prefix + action)) {
+      if (['/connect', '/dashboard', '/disconnect', '/detect', '/deploy', '/deployment', '/release', '/update',
+        '/panel/open', '/panel/close'].some(action => path === prefix + action)) {
         if (request.method !== 'POST') {
           return Response.json({ success: false, message: '仅支持 POST' }, { status: 405, headers: { Allow: 'POST' } })
         }
@@ -32,6 +33,14 @@ export function apply(ctx: Context) {
           return Response.json({ success: true, data: await sessions.connect(body) })
         }
         if (typeof body?.id !== 'string') return invalid()
+        if (path === prefix + '/panel/open') {
+          if (!body.path || !validPath(body.path)) return invalid()
+          return Response.json({ success: true, data: await sessions.openPanel(body.id, body.path) })
+        }
+        if (path === prefix + '/panel/close') {
+          sessions.closePanel(body.id)
+          return Response.json({ success: true, data: null })
+        }
         if (path === prefix + '/release') {
           try {
             const { version } = await latest(body.refresh === true)
@@ -46,7 +55,7 @@ export function apply(ctx: Context) {
         }
         if (path === prefix + '/deploy') {
           if (!validOptions(body)) return invalid()
-          return Response.json({ success: true, data: sessions.deployment(body.id, { port: body.port, password: body.password }) })
+          return Response.json({ success: true, data: sessions.deployment(body.id, { port: body.port }) })
         }
         if (path === prefix + '/deployment') {
           return Response.json({ success: true, data: sessions.deployment(body.id) })

@@ -15,7 +15,7 @@ vi.mock('../src/deploy/release.js', async original => ({
 vi.mock('../src/detection/webui.js', () => ({ panel: vi.fn() }))
 vi.mock('node:timers/promises', () => ({ setTimeout: async () => {} }))
 
-const options = { port: 4000, password: 'test $() "secret"' }
+const options = { port: 4000 }
 const name = 'LuckyLillia-CLI-linux-arm64.zip'
 const file = {
   name, size: 3, digest: 'sha256:' + 'a'.repeat(64),
@@ -52,20 +52,19 @@ async function run(check = 0, install = 0, update = false) {
   return { commands, task, payload }
 }
 
-it('拒绝非法端口和分行密码', () => {
+it('拒绝非法端口和旧版密码参数', () => {
   expect(validOptions(options)).toBe(true)
   for (const port of [1023, 65536, 3080.1, NaN]) expect(validOptions({ ...options, port })).toBe(false)
-  for (const password of ['short', ' ' + options.password, 'abc\n' + options.password])
-    expect(validOptions({ ...options, password })).toBe(false)
+  const legacy = { ...options, password: 'old-password' }
+  expect(validOptions(legacy)).toBe(false)
 })
 
-it('根据预检选择架构，仅用标准输入传递密码和包，验证面板并提醒用户服务限制', async () => {
+it('根据预检选择架构，仅用标准输入传递安装包，验证面板并提醒用户服务限制', async () => {
   const { commands, task, payload } = await run()
   expect(download).toHaveBeenCalledWith(expect.objectContaining({ arch: 'arm64', version: '10.0.1' }), expect.any(Function))
-  expect(payload).toBe(options.password + '\nzip')
-  expect(task.message).not.toContain(options.password)
-  expect(commands.join('')).not.toContain(options.password)
-  expect(panel).toHaveBeenCalledWith(expect.anything(), 4000, true)
+  expect(payload).toBe('zip')
+  expect(commands.join('')).not.toContain('webui_token.txt')
+  expect(panel).toHaveBeenCalledWith(expect.anything(), 4000)
   expect(task).toMatchObject({ state: 'ready', step: 6, message: expect.stringContaining('linger') })
 })
 
@@ -103,4 +102,9 @@ it.each([
     expect(commands[1]).toContain('rollback')
     expect(commands[1]).not.toContain('webui_token.txt')
   } else expect(download).not.toHaveBeenCalled()
+})
+
+it('未设密码的原版 WebUI 可以完成首次部署', async () => {
+  vi.mocked(panel).mockResolvedValue('unset')
+  expect((await run()).task).toMatchObject({ state: 'ready', message: expect.stringContaining('设置密码') })
 })

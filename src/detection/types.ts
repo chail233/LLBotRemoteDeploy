@@ -7,7 +7,7 @@ export interface Installation {
   pid: number | null
   service: { name: string, scope: string, active: string, enabled: string } | null
   port: number | null
-  web: 'online' | 'unknown' | 'unreachable' | 'unchecked'
+  web: 'unset' | 'online' | 'unknown' | 'unreachable' | 'unchecked'
 }
 
 export interface Inventory {
