@@ -249,6 +249,8 @@ export default function apply(ctx: WebUIContext) {
     .rd-llbot form { display:flex; align-items:end; flex-wrap:wrap; gap:12px }
     .rd-llbot form label { flex:1 1 240px }
     .rd-llbot .rd-deploy { display:grid; gap:14px; align-items:stretch }
+    .rd-stages { display:flex; flex-wrap:wrap; gap:8px 16px; font-size:13px }
+    .rd-stages [aria-current] { font-weight:700; text-decoration:underline }
     .rd-llbot .rd-deploy p { margin:0 }
     .rd-llbot progress { margin-top:12px }
     .rd-server code { display:block; margin-top:12px; padding:12px; border-radius:8px; background:color-mix(in srgb,currentColor 6%,transparent); overflow-wrap:anywhere; user-select:all }

@@ -92,7 +92,7 @@ export function LLBotPanel({ ctx, id, deploying, onBusy }: {
     </div>}
     {data?.items.map(item => <Details key={item.path} item={item} />)}
     {!!data?.warnings.length && <p>{data.warnings.join(' · ')}</p>}
-    <DeployPanel ctx={ctx} id={id} available={!!data && !data.items.length && !scan.path && !error && !deploying}
+    <DeployPanel ctx={ctx} id={id} items={data?.items ?? []} available={!!data && !scan.path && !error && !deploying}
       onBusy={onBusy} onComplete={() => { setInput(''); setScan({ path: '' }) }} />
     {!deploying && <form onSubmit={event => {
       event.preventDefault()

@@ -2,26 +2,35 @@ import { EventEmitter } from 'node:events'
 import type { Client } from 'ssh2'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { deploy, validOptions, type Deployment } from '../src/deploy/index.js'
-import { download } from '../src/deploy/release.js'
+import { detect } from '../src/inspect.js'
+import { download, latest, parseRelease } from '../src/deploy/release.js'
 import { panel } from '../src/detection/webui.js'
 
 vi.mock('../src/inspect.js', () => ({
-  detect: async () => ({ state: 'ok', inventory: { items: [], warnings: [] } }),
+  detect: vi.fn(),
 }))
 vi.mock('../src/deploy/release.js', async original => ({
-  ...await original<typeof import('../src/deploy/release.js')>(), download: vi.fn(),
+  ...await original<typeof import('../src/deploy/release.js')>(), download: vi.fn(), latest: vi.fn(),
 }))
 vi.mock('../src/detection/webui.js', () => ({ panel: vi.fn() }))
 vi.mock('node:timers/promises', () => ({ setTimeout: async () => {} }))
 
 const options = { port: 4000, password: 'test $() "secret"' }
+const name = 'LuckyLillia-CLI-linux-arm64.zip'
+const file = {
+  name, size: 3, digest: 'sha256:' + 'a'.repeat(64),
+  browser_download_url: 'https://github.com/LuckyLilliaDev/LuckyLilliaBot/releases/download/v10.0.1/' + name,
+}
+const release = { tag_name: 'v10.0.1', draft: false, prerelease: false, assets: [file] }
 beforeEach(() => {
   vi.clearAllMocks()
+  vi.mocked(detect).mockResolvedValue({ state: 'ok', inventory: { items: [], warnings: [] } })
+  vi.mocked(latest).mockResolvedValue(parseRelease(release))
   vi.mocked(download).mockResolvedValue(Buffer.from('zip'))
   vi.mocked(panel).mockResolvedValue('online')
 })
 
-async function run(check = 0, install = 0) {
+async function run(check = 0, install = 0, update = false) {
   const commands: string[] = []
   const task: Deployment = { state: 'running', step: 1, message: '' }
   let payload = ''
@@ -32,14 +41,14 @@ async function run(check = 0, install = 0) {
         stderr: { resume() {} },
         end(input?: Buffer) {
           if (input) payload = input.toString()
-          stream.emit('data', Buffer.from(input ? 'EXTRACT\nREGISTER\nSTARTED\n' : 'READY:arm64:user:login\n'))
+          stream.emit('data', Buffer.from(input ? 'EXTRACT\nREGISTER\nSTARTED\n' : 'DEST:/home/user/llbot\nREADY:arm64:user:login\n'))
           stream.emit('close', input ? install : check)
         },
       })
       callback(null, stream)
     },
   } as unknown as Client
-  await deploy(client, options, task)
+  await deploy(client, update ? { update: true, path: '/home/user/llbot' } : options, task)
   return { commands, task, payload }
 }
 
@@ -52,7 +61,7 @@ it('拒绝非法端口和分行密码', () => {
 
 it('根据预检选择架构，仅用标准输入传递密码和包，验证面板并提醒用户服务限制', async () => {
   const { commands, task, payload } = await run()
-  expect(download).toHaveBeenCalledWith('arm64')
+  expect(download).toHaveBeenCalledWith(expect.objectContaining({ arch: 'arm64', version: '10.0.1' }), expect.any(Function))
   expect(payload).toBe(options.password + '\nzip')
   expect(task.message).not.toContain(options.password)
   expect(commands.join('')).not.toContain(options.password)
@@ -71,4 +80,27 @@ it('面板持续不可达时保留已安装状态并提示排查', async () => {
   vi.mocked(panel).mockResolvedValue('unreachable')
   expect((await run()).task.state).toBe('warning')
   expect(panel).toHaveBeenCalledTimes(20)
+})
+
+it('拒绝预发布、非官方地址、无摘要和异常版本号', () => {
+  for (const change of [{ prerelease: true }, { draft: true }, { tag_name: 'v10.0.1\n' },
+    { assets: [{ ...file, digest: null }] }, { assets: [{ ...file, browser_download_url: 'https://example.org' }] }])
+    expect(() => parseRelease({ ...release, ...change })).toThrow()
+})
+
+it.each([
+  ['9.99.9', true, 'ready'], ['10.0.1', true, 'error'], ['10.0.2', true, 'error'], ['9.0.0', false, 'error'],
+] as const)('更新 %s，托管状态 %s', async (version, managed, expected) => {
+  vi.mocked(detect).mockResolvedValue({ state: 'ok', inventory: { warnings: [], items: [{
+    path: '/home/user/llbot', version, managed, complete: true, port: 4000, state: 'running',
+    service: { name: 'llbot.service', active: 'active', enabled: 'enabled', scope: 'user' },
+    pid: 42, web: 'unchecked',
+  }] } })
+  const { task, payload, commands } = await run(0, 0, true)
+  expect(task.state).toBe(expected)
+  if (expected === 'ready') {
+    expect(payload).toBe('zip')
+    expect(commands[1]).toContain('rollback')
+    expect(commands[1]).not.toContain('webui_token.txt')
+  } else expect(download).not.toHaveBeenCalled()
 })

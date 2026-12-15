@@ -2,25 +2,47 @@ import { createHash } from 'node:crypto'
 import { get } from 'node:https'
 import { getCACertificates } from 'node:tls'
 
-export const version = '9.0.13'
+export type Arch = 'arm64' | 'x64'
+export interface Asset { arch: Arch, version: string, size: number, url: string, sha256: string }
+const repo = 'LuckyLilliaDev/LuckyLilliaBot'
+const api = 'https://api.github.com/repos/' + repo + '/releases/latest'
 
-// Pinned to the SHA-256 digests published with LuckyLilliaBot v9.0.13.
-const releases = {
-  x64: { size: 3369806, sha256: 'a628e6c4b6a786c7658b3338903bad8703d1e85e64e4b1e3b5d738d4c07e9bbd' },
-  arm64: { size: 3320440, sha256: '5afbe97624ccbb8fa337ab5746b4296586898f0cd95841334221a5a359fe9e46' },
-}
-
-export type Arch = keyof typeof releases
-export function release(arch: Arch) {
-  return {
-    ...releases[arch],
-    url: `https://github.com/LuckyLilliaDev/LuckyLilliaBot/releases/download/v${version}/LuckyLillia-CLI-linux-${arch}.zip`,
+export function parseRelease(data: unknown) {
+  const { tag_name, draft, prerelease, assets } = data as Record<string, unknown>
+  if (draft !== false || prerelease !== false || typeof tag_name !== 'string' ||
+      !/^v?\d{1,8}\.\d{1,8}\.\d{1,8}$/.test(tag_name) || !Array.isArray(assets)) throw Error('发行信息无效')
+  const version = tag_name.replace(/^v/, '')
+  const files: Partial<Record<Arch, Asset>> = {}
+  for (const arch of ['x64', 'arm64'] as const) {
+    const name = 'LuckyLillia-CLI-linux-' + arch + '.zip'
+    const url = 'https://github.com/' + repo + '/releases/download/' + tag_name + '/' + name
+    const file = assets.find(a => a?.name === name && a.browser_download_url === url)
+    if (file && Number.isSafeInteger(file.size) && file.size > 0 && file.size <= 128 * 1024 * 1024 &&
+        typeof file.digest === 'string' && /^sha256:[0-9a-f]{64}$/.test(file.digest)) {
+      files[arch] = { arch, version, size: file.size, url, sha256: file.digest.slice(7) }
+    }
   }
+  if (!files.x64 && !files.arm64) throw Error('缺少可校验的 Linux 包')
+  return { version, files }
 }
 
-function fetchZip(url: URL, size: number, signal: AbortSignal, redirects = 0): Promise<Buffer> {
+let cached: ReturnType<typeof parseRelease> | undefined
+let expires = 0
+let pending: Promise<ReturnType<typeof parseRelease>> | undefined
+export async function latest(refresh = false) {
+  if (!refresh && cached && Date.now() < expires) return cached
+  pending ??= fetchBytes(new URL(api), 2 * 1024 * 1024, AbortSignal.timeout(15000))
+    .then(bytes => {
+      cached = parseRelease(JSON.parse(bytes.toString()))
+      expires = Date.now() + 300000
+      return cached
+    }).finally(() => { pending = undefined })
+  return pending
+}
+
+function fetchBytes(url: URL, size: number, signal: AbortSignal, progress?: (percent: number) => void, redirects = 0): Promise<Buffer> {
   return new Promise((resolve, reject) => {
-    if (redirects > 4 || !['https://github.com', 'https://release-assets.githubusercontent.com',
+    if (redirects > 4 || !['https://api.github.com', 'https://github.com', 'https://release-assets.githubusercontent.com',
       'https://objects.githubusercontent.com'].includes(url.origin)) {
       return reject(new Error('发行包下载地址异常'))
     }
@@ -29,7 +51,7 @@ function fetchZip(url: URL, size: number, signal: AbortSignal, redirects = 0): P
       const code = response.statusCode ?? 0
       if (code >= 300 && code < 400 && response.headers.location) {
         response.destroy()
-        try { resolve(fetchZip(new URL(response.headers.location, url), size, signal, redirects + 1)) }
+        try { resolve(fetchBytes(new URL(response.headers.location, url), size, signal, progress, redirects + 1)) }
         catch (error) { reject(error) }
         return
       }
@@ -42,7 +64,7 @@ function fetchZip(url: URL, size: number, signal: AbortSignal, redirects = 0): P
       response.on('data', (chunk: Buffer) => {
         received += chunk.length
         if (received > size) response.destroy(new Error('发行包大小异常'))
-        else chunks.push(chunk)
+        else { chunks.push(chunk); progress?.(Math.floor(received * 100 / size)) }
       })
       response.once('error', reject)
       response.once('end', () => resolve(Buffer.concat(chunks)))
@@ -50,9 +72,8 @@ function fetchZip(url: URL, size: number, signal: AbortSignal, redirects = 0): P
   })
 }
 
-export async function download(arch: Arch) {
-  const asset = release(arch)
-  const zip = await fetchZip(new URL(asset.url), asset.size, AbortSignal.timeout(90000))
+export async function download(asset: Asset, progress?: (percent: number) => void) {
+  const zip = await fetchBytes(new URL(asset.url), asset.size, AbortSignal.timeout(90000), progress)
   if (zip.length !== asset.size || createHash('sha256').update(zip).digest('hex') !== asset.sha256) {
     throw new Error('发行包校验失败')
   }
