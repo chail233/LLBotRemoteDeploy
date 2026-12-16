@@ -17,11 +17,11 @@ export function validOptions(body: { port: number }) {
   return Number.isInteger(body.port) && body.port >= 1024 && body.port <= 65535 && !('password' in body)
 }
 
-class DeployError extends Error {
+export class DeployError extends Error {
   constructor(message: string, readonly exitCode?: number) { super(message) }
 }
 
-function execute(client: Client, command: string, input?: Buffer, report?: (line: string) => void) {
+export function execute(client: Client, command: string, input?: Buffer, report?: (line: string) => void) {
   return new Promise<string>((resolve, reject) => {
     let channel: ClientChannel | undefined
     let output = ''

@@ -6,6 +6,7 @@ import type { Detection } from './detection/types.js'
 import { deploy, type Deployment, type Options } from './deploy/index.js'
 import { listen, type Tunnel } from './tunnel.js'
 import { panel } from './detection/webui.js'
+import { configurePublic, type PublicRequest } from './public-panel.js'
 
 interface Login {
   host: string
@@ -36,6 +37,8 @@ export function validLogin(value: unknown): value is Login {
 
 interface Session {
   client: Client
+  host: string
+  configuring?: boolean
   expiry?: NodeJS.Timeout
   reading?: Promise<Metrics>
   inspection?: Promise<Detection>
@@ -124,12 +127,27 @@ export class Sessions {
     }
   }
 
+  async publicPanel(id: string, request: PublicRequest) {
+    const session = this.sessions.get(id)
+    if (!session) return failure('SSH 会话已断开，请重新连接。')
+    if (session.configuring || (request.action === 'enable' && session.deployment?.state === 'running'))
+      return failure('正在配置服务，请稍后重试。')
+    this.renew(id, session)
+    session.configuring = request.action !== 'status'
+    try {
+      return await configurePublic(session.client, session.host, request)
+    } finally {
+      if (request.action !== 'status') session.configuring = false
+    }
+  }
+
   deployment(id: string, options?: Options): Deployment {
     const session = this.sessions.get(id)
     if (!session) return { state: 'error', step: 0, message: 'SSH 会话已断开。' }
     if (!options || session.deployment?.state === 'running') {
       return session.deployment ?? { state: 'error', step: 0, message: '没有部署任务。' }
     }
+    if (session.configuring) return { state: 'error', step: 0, message: '正在配置公网访问，请稍后重试。' }
     const task: Deployment = { state: 'running', step: 1, message: '检查已有安装、系统架构、端口和权限' }
     session.deployment = task
     clearTimeout(session.expiry)
@@ -149,7 +167,7 @@ export class Sessions {
     if (this.sessions.size >= 8) return failure('连接数量已达上限，请先断开闲置连接。')
     const id = randomUUID()
     const client = new ssh2.Client()
-    const session = { client }
+    const session = { client, host: login.host }
     this.sessions.set(id, session)
     return new Promise(resolve => {
       let denied: Connection | undefined

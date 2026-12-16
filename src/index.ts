@@ -22,7 +22,7 @@ export function apply(ctx: Context) {
     async fetch(request) {
       const path = new URL(request.url).pathname
       if (['/connect', '/dashboard', '/disconnect', '/detect', '/deploy', '/deployment', '/release', '/update',
-        '/panel/open', '/panel/close'].some(action => path === prefix + action)) {
+        '/panel/open', '/panel/close', '/panel/public'].some(action => path === prefix + action)) {
         if (request.method !== 'POST') {
           return Response.json({ success: false, message: '仅支持 POST' }, { status: 405, headers: { Allow: 'POST' } })
         }
@@ -33,6 +33,14 @@ export function apply(ctx: Context) {
           return Response.json({ success: true, data: await sessions.connect(body) })
         }
         if (typeof body?.id !== 'string') return invalid()
+        if (path === prefix + '/panel/public') {
+          if (body.action === 'status' || body.action === 'disable')
+            return Response.json({ success: true, data: await sessions.publicPanel(body.id, { action: body.action }) })
+          if (body.action !== 'enable' || !body.path || !validPath(body.path) || !validOptions(body)) return invalid()
+          return Response.json({ success: true, data: await sessions.publicPanel(body.id, {
+            action: 'enable', path: body.path, port: body.port,
+          }) })
+        }
         if (path === prefix + '/panel/open') {
           if (!body.path || !validPath(body.path)) return invalid()
           return Response.json({ success: true, data: await sessions.openPanel(body.id, body.path) })

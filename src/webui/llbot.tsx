@@ -3,6 +3,7 @@ import type { WebUIContext } from '@luckylillia-dev/plugin-sdk/webui'
 import type { Detection, Installation, Inventory } from '../detection/types.js'
 import { DeployPanel } from './deploy.js'
 import { RemotePanel } from './remote-panel.js'
+import { PublicPanel } from './public-panel.js'
 
 const states = { running: '运行中', stopped: '已停止', idle: '未发现运行进程', unknown: '运行状态未知' }
 const panels = { unset: '待设置密码', online: '可访问', unknown: '身份未确认', unreachable: '无法访问', unchecked: '未探测' }
@@ -93,6 +94,7 @@ export function LLBotPanel({ ctx, id, deploying, onBusy }: {
     </div>}
     {data?.items.map(item => <Details key={item.path} item={item} />)}
     <RemotePanel ctx={ctx} id={id} items={data?.items ?? []} disabled={deploying || !!error} />
+    <PublicPanel key={id} ctx={ctx} id={id} items={data?.items ?? []} disabled={deploying || !!error} />
     {!!data?.warnings.length && <p>{data.warnings.join(' · ')}</p>}
     <DeployPanel ctx={ctx} id={id} items={data?.items ?? []} available={!!data && !scan.path && !error && !deploying}
       onBusy={onBusy} onComplete={() => { setInput(''); setScan({ path: '' }) }} />

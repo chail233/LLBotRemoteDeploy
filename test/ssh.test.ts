@@ -87,6 +87,14 @@ it('在本机 SSH 服务器核对指纹后登录、采集指标并断开', async
       session.on('exec', (open, _deny, info) => {
         commands.push(info.command)
         const channel = open()
+        if (info.command.includes('name=rd-webui-https.service')) {
+          if (info.command.includes('openssl req')) {
+            channel.write('ON\n# Ports 8443 4321\nsha256 Fingerprint=' + 'AB:'.repeat(31) + 'AB\n')
+          } else channel.write('OFF\n')
+          channel.exit(0)
+          channel.end()
+          return
+        }
         if (info.command === inspectCommand) {
           channel.write('/proc/42\t' + core + '\tllbot-manager.js\t\ndone\n@system\nLoadState=not-found\n@user\nLoadState=not-found\n')
           channel.exit(0)
@@ -144,7 +152,18 @@ it('在本机 SSH 服务器核对指纹后登录、采集指标并断开', async
     expect(new Set(targets)).toEqual(new Set(['127.0.0.1:4321']))
     await post('panel/close', session)
     await expect(fetch(local(opened.url))).rejects.toThrow()
+    const publish = { ...session, path, action: 'enable', port: 8443 }
+    expect(await post('panel/public', { ...publish, port: 99999 })).toBeUndefined()
+    expect(await post('panel/public', { ...publish, port: 4321 })).toMatchObject({ state: 'error' })
+    expect(await post('panel/public', { ...publish, target: 9999 })).toMatchObject({
+      state: 'on', target: 4321, url: 'https://127.0.0.1:8443/', fingerprint: 'AB:'.repeat(31) + 'AB',
+    })
+    expect(commands.at(-1)).toContain('proxy.cjs 8443 4321 0.0.0.0')
+    expect(commands.at(-1)).toContain('readlink "/proc/42/exe"')
+    expect(commands.at(-1)).not.toContain(path)
     authReason = 'unset'
+    expect(await post('panel/public', publish)).toMatchObject({ state: 'error' })
+    expect(commands.at(-1)).toBe(inspectCommand)
     expect((await post('detect', session)).inventory.items[0].web).toBe('unset')
     const second = await openPanel()
     expect(second.state).toBe('open')
@@ -162,6 +181,9 @@ it('在本机 SSH 服务器核对指纹后登录、采集指标并断开', async
     }, { timeout: 3000 })
     expect(commands.slice(start)).toEqual([inspectCommand])
     denySftp = true
+    expect(await post('panel/public', { ...session, action: 'disable' })).toEqual({ state: 'off' })
+    expect(commands.at(-1)).toContain('ctl stop "$name" && ctl disable')
+    expect(await post('panel/public', { ...session, action: 'status' })).toEqual({ state: 'off' })
     expect((await post('detect', session)).state).toBe('error')
     await post('disconnect', session)
     await expect(fetch(local(second.url))).rejects.toThrow()
