@@ -1,13 +1,15 @@
 // Installed on the SSH host. Relay the byte stream so WebSocket upgrades also work.
 export const proxy = `
-const { readFileSync } = require('node:fs')
+const { closeSync, readFileSync } = require('node:fs')
 const { join } = require('node:path')
 const { get } = require('node:http')
 const { connect } = require('node:net')
 const { createServer } = require('node:tls')
 
 const [port, target, bind] = process.argv.slice(2)
-const pem = readFileSync(join(process.env.CREDENTIALS_DIRECTORY, 'panel.pem'))
+const fromStdin = process.env.RD_PEM_STDIN === '1'
+const pem = readFileSync(fromStdin ? 0 : join(process.env.CREDENTIALS_DIRECTORY, 'panel.pem'))
+if (fromStdin) closeSync(0)
 const upstream = { host: '127.0.0.1', port: Number(target) }
 const server = createServer({
   key: pem, cert: pem, minVersion: 'TLSv1.2', handshakeTimeout: 10000,

@@ -21,7 +21,7 @@
 - 访问 `https://服务器公网IP:8443/`。浏览器会提示自签名证书不受信任，登录前请核对证书的 SHA-256 指纹与插件显示的一致。
 - **断开 SSH 不会关闭公网访问。** 用原 SSH 账号重新连接，点击「关闭公网访问」即可停用。再次开启会生成新证书。
 
-HTTPS 代理使用 Node.js 和 OpenSSL，可复用 LLBot 的 Node.js，无需 Python 或 Caddy。
+HTTPS 代理可复用 LLBot 的 Node.js。远端需有 OpenSSL、`timeout` 和 `flock`，使用 root 开启时还需 systemd 236 或更高版本。
 
 ## 更新 LLBot
 

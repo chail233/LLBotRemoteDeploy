@@ -56,6 +56,7 @@ openssl x509 -in "$pem" -noout -fingerprint -sha256 || true
 
 const disable = `
 if [ -d "$dir" ]; then
+  command -v flock >/dev/null || exit 49
   exec 9< "$dir"
   flock -n 9 || exit 33
 fi
@@ -72,9 +73,18 @@ export function enableCommand(host: string, port: number, targetPort: number, pi
     throw Error()
   const san = (isIP(host) ? 'IP:' : 'DNS:') + host
   return setup + `
-for tool in flock openssl timeout; do command -v "$tool" >/dev/null || exit 43; done
+command -v openssl >/dev/null || exit 43
+command -v timeout >/dev/null || exit 48
+command -v flock >/dev/null || exit 49
 if [ "$scope" = system ]; then
-  systemctl --version | awk 'NR==1 {exit !($2>=247)}' || exit 43
+  version=$(systemctl --version | awk 'NR==1 && $1=="systemd" && $2 ~ /^[0-9]/ {print int($2)}')
+  [ -n "$version" ] || exit 40
+  [ "$version" -ge 236 ] || exit 50
+  # Before LoadCredential, let systemd open the private PEM before dropping privileges.
+  if [ "$version" -lt 247 ]; then
+    credentials="StandardInput=file:$pem
+Environment=RD_PEM_STDIN=1"
+  fi
 fi
 # Prefer a shared runtime. Never run a discovered LLBot executable as root.
 node=
@@ -161,11 +171,14 @@ const errors: Record<number, string> = {
   40: '无法访问 systemd，请检查 SSH 账号和服务权限。',
   41: '同名服务或目录不属于本插件，已停止操作。',
   42: '未能确认关闭，请检查 rd-webui-https.service。',
-  43: '需要 OpenSSL、timeout 和 flock，系统级服务还需要 systemd 247+。',
+  43: '远端 SSH 环境找不到 openssl，请安装 openssl 并检查 PATH。',
   44: '当前账号已有公网服务，请刷新状态并先关闭。',
   45: '生成自签名证书失败，请检查 OpenSSL 是否支持 -addext。',
   46: 'HTTPS 服务启动失败，请检查端口占用和 rd-webui-https.service 日志。',
   47: '无法复用 LLBot 的 Node.js，请确认 LLBot 正在运行，或安装系统 Node.js 18+。',
+  48: '远端 SSH 环境找不到 timeout，请安装 coreutils 并检查 PATH。',
+  49: '远端 SSH 环境找不到 flock，请安装 util-linux 并检查 PATH。',
+  50: '系统级 HTTPS 服务需要 systemd 236 或更高版本。可改用支持用户级 systemd 的普通账号。',
 }
 
 export async function configurePublic(client: Client, host: string, request: PublicRequest): Promise<PublicResult> {

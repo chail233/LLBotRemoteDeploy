@@ -1,6 +1,6 @@
 import { spawn, spawnSync, execFileSync } from 'node:child_process'
 import { once } from 'node:events'
-import { mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs'
+import { closeSync, mkdtempSync, openSync, readFileSync, writeFileSync, rmSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { get } from 'node:https'
 import type { AddressInfo } from 'node:net'
@@ -19,8 +19,31 @@ it('only accepts validated addresses and distinct unprivileged ports', () => {
   expect(enableCommand('host.example', 8443, 3080)).toContain('subjectAltName=DNS:host.example')
 })
 
+it.skipIf(process.platform !== 'linux')('selects credentials and identifies missing remote tools before installation', () => {
+  const script = enableCommand('127.0.0.1', 8443, 3080).split('# Prefer a shared runtime.')[0]
+  function check(version: number, missing = '') {
+    return spawnSync('/bin/sh', ['-c', `
+id() { echo 0; }
+systemctl() {
+  if [ "$1" = --version ]; then echo "systemd $VERSION (test)"; else echo LoadState=not-found; fi
+}
+command() { [ "$2" != "$MISSING" ]; }
+${script}
+echo "$credentials"
+`], { encoding: 'utf8', env: { ...process.env, VERSION: String(version), MISSING: missing } })
+  }
+  expect(check(235).status).toBe(50)
+  for (const version of [236, 245, 246]) {
+    expect(check(version).stdout).toContain('StandardInput=file:/etc/rd-webui-https/private/panel.pem\nEnvironment=RD_PEM_STDIN=1')
+  }
+  expect(check(247).stdout).toContain('LoadCredential=panel.pem:')
+  expect(check(247, 'openssl').status).toBe(43)
+  expect(check(247, 'timeout').status).toBe(48)
+  expect(check(247, 'flock').status).toBe(49)
+})
+
 const available = spawnSync('openssl', ['version']).status === 0
-it.skipIf(!available)('relays HTTPS with the pinned certificate and blocks password setup', async () => {
+it.skipIf(!available).each(['file', 'stdin'])('relays HTTPS and blocks password setup with PEM via %s', async mode => {
   const dir = mkdtempSync(join(tmpdir(), 'rd-https-'))
   const host = '127.0.0.1'
   let reason = 'required'
@@ -40,9 +63,13 @@ it.skipIf(!available)('relays HTTPS with the pinned certificate and blocks passw
     await once(server, 'listening')
     const target = (server.address() as AddressInfo).port
     writeFileSync(join(dir, 'proxy.cjs'), proxy)
-    child = spawn(process.execPath, ['proxy.cjs', '0', String(target), host], {
-      cwd: dir, env: { ...process.env, CREDENTIALS_DIRECTORY: dir },
-    })
+    const fd = mode === 'stdin' ? openSync(join(dir, 'panel.pem'), 'r') : undefined
+    try {
+      child = spawn(process.execPath, ['proxy.cjs', '0', String(target), host], {
+        cwd: dir, stdio: [fd ?? 'ignore', 'pipe', 'pipe'],
+        env: { ...process.env, CREDENTIALS_DIRECTORY: mode === 'file' ? dir : undefined, RD_PEM_STDIN: fd === undefined ? '0' : '1' },
+      })
+    } finally { if (fd !== undefined) closeSync(fd) }
     const port = Number((await once(child.stdout!, 'data'))[0])
     const presented = spawnSync('openssl', ['s_client', '-connect', host + ':' + port], { input: '', timeout: 3000 })
     const fingerprint = (input: Buffer) => execFileSync('openssl', ['x509', '-noout', '-fingerprint', '-sha256'], { input, stdio: 'pipe' })
