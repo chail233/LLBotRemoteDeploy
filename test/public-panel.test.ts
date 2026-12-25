@@ -54,9 +54,19 @@ it.skipIf(!available).each(['file', 'stdin'])('relays HTTPS and blocks password 
   })
   let child: ReturnType<typeof spawn> | undefined
   try {
-    execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1',
-      '-subj', '/CN=LLBot WebUI', '-addext', 'subjectAltName=IP:' + host, '-addext', 'basicConstraints=critical,CA:FALSE',
-      '-keyout', 'key', '-out', 'cert'], { cwd: dir, stdio: 'pipe' })
+    const command = enableCommand(host, 8443, 3080)
+    const config = command.split("<<'CERT_CONFIG'\n")[1].split('\nCERT_CONFIG')[0]
+    expect(command).toContain('-config "$tmp/openssl.cnf"')
+    expect(command).not.toContain('-addext')
+    writeFileSync(join(dir, 'openssl.cnf'), config + '\n')
+    execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-sha256', '-days', '365',
+      '-config', 'openssl.cnf', '-keyout', 'key', '-out', 'cert'], { cwd: dir, stdio: 'pipe' })
+    const details = execFileSync('openssl', ['x509', '-in', 'cert', '-noout', '-text'], { cwd: dir, encoding: 'utf8' })
+    expect(details.match(/X509v3 Basic Constraints/g)).toHaveLength(1)
+    expect(details).toContain('CA:FALSE')
+    expect(details).not.toContain('CA:TRUE')
+    expect(details).toContain('TLS Web Server Authentication')
+    expect(details).toContain('IP Address:' + host)
     const ca = readFileSync(join(dir, 'cert'))
     writeFileSync(join(dir, 'panel.pem'), Buffer.concat([ca, readFileSync(join(dir, 'key'))]))
     server.listen(0, host)

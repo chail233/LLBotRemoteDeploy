@@ -117,9 +117,23 @@ flock -n 9 || exit 33
 if ctl is-active --quiet "$name" || ctl is-enabled --quiet "$name"; then exit 44; fi
 mkdir -p "$dir/private"
 tmp=$(mktemp -d "$dir/private/tmp.XXXXXXXX")
-trap 'rm -f "$tmp/key" "$tmp/cert" "$tmp/panel.pem" "$tmp/proxy.cjs" "$tmp/unit"; rmdir "$tmp"' EXIT
-openssl req -x509 -newkey rsa:2048 -nodes -days 365 -subj '/CN=LLBot WebUI' \\
-  -addext 'subjectAltName=${san}' -addext 'basicConstraints=critical,CA:FALSE' \\
+trap 'rm -f "$tmp/key" "$tmp/cert" "$tmp/openssl.cnf" "$tmp/panel.pem" "$tmp/proxy.cjs" "$tmp/unit"; rmdir "$tmp"' EXIT
+# Some system configs add v3_ca extensions to req -x509, duplicating basicConstraints.
+cat > "$tmp/openssl.cnf" <<'CERT_CONFIG'
+[req]
+prompt=no
+distinguished_name=subject
+x509_extensions=server
+[subject]
+CN=LLBot WebUI
+[server]
+basicConstraints=critical,CA:FALSE
+keyUsage=critical,digitalSignature,keyEncipherment
+extendedKeyUsage=serverAuth
+subjectAltName=${san}
+subjectKeyIdentifier=hash
+CERT_CONFIG
+openssl req -x509 -newkey rsa:2048 -nodes -sha256 -days 365 -config "$tmp/openssl.cnf" \\
   -keyout "$tmp/key" -out "$tmp/cert" || exit 45
 cat "$tmp/cert" "$tmp/key" > "$tmp/panel.pem"
 cat > "$tmp/proxy.cjs" <<'NODE'
@@ -173,7 +187,7 @@ const errors: Record<number, string> = {
   42: '未能确认关闭，请检查 rd-webui-https.service。',
   43: '远端 SSH 环境找不到 openssl，请安装 openssl 并检查 PATH。',
   44: '当前账号已有公网服务，请刷新状态并先关闭。',
-  45: '生成自签名证书失败，请检查 OpenSSL 是否支持 -addext。',
+  45: '生成自签名证书失败，请检查远端 OpenSSL 和磁盘可用空间。',
   46: 'HTTPS 服务启动失败，请检查端口占用和 rd-webui-https.service 日志。',
   47: '无法复用 LLBot 的 Node.js，请确认 LLBot 正在运行，或安装系统 Node.js 18+。',
   48: '远端 SSH 环境找不到 timeout，请安装 coreutils 并检查 PATH。',
